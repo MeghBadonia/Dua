@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Hash, Volume2, Plus, ChevronDown, UserPlus, Settings, LogOut, Trash2, MessageSquare, Mic, MicOff, PhoneOff, Headphones, HeadphoneOff, ChevronUp, Users, BellOff, Bell, CheckCheck, CalendarDays, Pencil } from 'lucide-react';
-import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupAction, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuAction, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarMenuSub, SidebarMenuSubItem, useSidebar } from '@/components/ui/sidebar';
+import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupAction, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarMenuSub, SidebarMenuSubItem, useSidebar } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuSubContent } from '@/components/ui/dropdown-menu';
@@ -20,7 +20,7 @@ function RailButton({ label, active, dot, children, ...props }) {
       <span className={cn('absolute left-0 top-1/2 w-1 -translate-y-1/2 rounded-r bg-primary transition-all', active ? 'h-7' : dot ? 'h-2' : 'h-0')} />
       <Tooltip>
         <TooltipTrigger asChild><Button variant={active ? 'default' : 'secondary'} size="icon-lg" aria-label={label} className="rounded-xl text-xs font-semibold" {...props}>{children}</Button></TooltipTrigger>
-        <TooltipContent side="right">{label}</TooltipContent>
+        <TooltipContent side="right" className="max-md:hidden">{label}</TooltipContent>
       </Tooltip>
     </div>
   );
@@ -36,7 +36,7 @@ function AudioMenu({ input }) {
     <div className="flex">
       <Button id={input ? 'me-mic' : 'me-deaf'} size="icon-sm" variant="ghost" aria-label={input ? 'Toggle mute' : 'Toggle deafen'} className={cn(off && 'text-destructive')} onClick={() => toggleVoice(input ? 'mic' : 'deaf')}><Icon /></Button>
       <DropdownMenu onOpenChange={(o) => o && navigator.mediaDevices?.enumerateDevices().then(setList)}>
-        <DropdownMenuTrigger asChild><Button size="icon-sm" variant="ghost" className="w-4" aria-label={input ? 'Input options' : 'Output options'}><ChevronUp className="size-3" /></Button></DropdownMenuTrigger>
+        <DropdownMenuTrigger asChild><Button size="icon-sm" variant="ghost" className="w-4 max-md:hidden" aria-label={input ? 'Input options' : 'Output options'}><ChevronUp className="size-3" /></Button></DropdownMenuTrigger>
         <DropdownMenuContent side="top" className="w-60">
           <DropdownMenuLabel>{input ? 'Input device' : 'Output device'}</DropdownMenuLabel>
           <DropdownMenuRadioGroup value={S.devices[key] || ''} onValueChange={(v) => setDevices({ [key]: v })}>
@@ -130,10 +130,10 @@ export default function AppSidebar({ channel }) {
                         <ContextMenuContent>
                           <ContextMenuItem onClick={() => toggleQuiet(c.id)}>{muted ? <Bell /> : <BellOff />}{muted ? 'Unmute channel' : 'Mute channel'}</ContextMenuItem>
                           {admin && <ContextMenuItem onClick={() => openDialog('editChannel', s, c.id)}><Pencil />Edit channel</ContextMenuItem>}
+                          {admin && <ContextMenuItem variant="destructive" onClick={() => confirmAction(`Delete ${c.d.name}?`, 'The channel disappears for everyone.', () => put(s, 'channel', c.d, c.id, true))}><Trash2 />Delete channel</ContextMenuItem>}
                         </ContextMenuContent>
                         </ContextMenu>
                         {pings > 0 ? <SidebarMenuBadge className="bg-destructive text-white">{pings}</SidebarMenuBadge> : fresh.length > 0 ? <SidebarMenuBadge>{fresh.length}</SidebarMenuBadge> : null}
-                        {admin && !fresh.length && <SidebarMenuAction showOnHover aria-label="Delete channel" onClick={() => confirmAction(`Delete ${c.d.name}?`, 'The channel disappears for everyone.', () => put(s, 'channel', c.d, c.id, true))}><Trash2 /></SidebarMenuAction>}
                         {kind === 'voice' && <SidebarMenuSub>{voiceMembers(s, c.id).map((p) => <SidebarMenuSubItem key={p.user} className="flex items-center gap-2 py-0.5 text-xs"><Person user={p.user} s={s} className="!size-5" /><span className="truncate">{person(p.user, s).name}</span>{!p.mic && <MicOff className="size-3" />}</SidebarMenuSubItem>)}</SidebarMenuSub>}
                       </SidebarMenuItem>
                     );
@@ -175,7 +175,7 @@ export default function AppSidebar({ channel }) {
                 </DropdownMenuTrigger>
                 <DropdownMenuContent side="top" align="start" className="w-64">
                   <div className="h-12 rounded-t-sm" style={{ background: S.profile.banner || 'var(--muted)' }} />
-                  <DropdownMenuLabel>{person(S.me).name}<div className="text-xs font-normal text-muted-foreground">{[S.account, S.profile.pronouns].filter(Boolean).join(' · ')}</div>{S.profile.note && <div className="mt-1 text-xs font-normal">{S.profile.note}</div>}</DropdownMenuLabel>
+                  <DropdownMenuLabel>{person(S.me).name}<div className="text-xs font-normal text-muted-foreground">{[S.account !== person(S.me).name && S.account, S.profile.pronouns].filter(Boolean).join(', ')}</div>{S.profile.note && <div className="mt-1 text-xs font-normal">{S.profile.note}</div>}</DropdownMenuLabel>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onClick={() => openDialog('settings', null, 'profile')}>Edit profile</DropdownMenuItem>
                   <DropdownMenuItem onClick={() => openProfile(S.me)}>View profile</DropdownMenuItem>

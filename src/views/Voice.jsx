@@ -16,7 +16,7 @@ function Video({ stream, mirror }) {
 function Tile({ user, s, stream, screen, state }) {
   const ref = useRef(null);
   return (
-    <Card ref={ref} data-tile className="relative min-h-40 items-center justify-center overflow-hidden bg-black/40 py-0">
+    <Card ref={ref} data-tile className="relative aspect-video items-center justify-center overflow-hidden bg-black/40 py-0">
       {stream ? <Video stream={stream} mirror={user === S.me && !screen} /> : <Person user={user} s={s} className="!size-20" />}
       <Badge variant="secondary" className="absolute bottom-2 left-2 gap-1">{person(user, s).name}{screen ? '’s screen' : <>{!state.mic && <MicOff />}{state.deaf && <HeadphoneOff />}{state.hand && ' ✋'}</>}</Badge>
       {stream && <Button variant="ghost" size="icon-xs" aria-label="Full screen" className="absolute right-2 top-2" onClick={() => ref.current.requestFullscreen?.()}><Maximize /></Button>}
@@ -40,15 +40,18 @@ export function VoiceControls() {
 }
 export default function Voice({ s, c }) {
   const people = voiceMembers(s, c), inside = S.voice?.s === s && S.voice.c === c;
+  const tiles = people.length + people.filter((p) => p.screen).length;
   return (
     <div className="flex h-full flex-col">
-      <div id="stage" className="grid min-h-0 flex-1 auto-rows-fr grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-3 overflow-auto p-3">
+      <div id="stage" className="flex min-h-0 flex-1 flex-col overflow-auto p-3">
+        <div className={cn('m-auto grid w-full gap-3', tiles < 2 ? 'max-w-3xl' : tiles < 5 ? 'max-w-5xl sm:grid-cols-2' : 'grid-cols-2 lg:grid-cols-3')}>
         {people.map((p) => {
           const mine = p.user === S.me;
           const cam = p.cam ? (mine ? S.voice.camStream : p.streams?.cam) : null, screen = p.screen ? (mine ? S.voice.screenStream : p.streams?.screen) : null;
           return [<Tile key={p.user} user={p.user} s={s} state={p} stream={cam} />, screen && <Tile key={p.user + 's'} user={p.user} s={s} state={p} stream={screen} screen />];
         })}
-        {!people.length && <p className="m-auto text-muted-foreground">No one is here yet.</p>}
+        {!people.length && <p className="text-center text-muted-foreground">No one is here yet.</p>}
+        </div>
       </div>
       <div className="border-t p-3">{inside ? <VoiceControls /> : <div className="flex justify-center"><Button id="v-join" onClick={() => joinVoice(s, c)}>Join voice</Button></div>}</div>
     </div>

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { User, IdCard, ShieldHalf, Bell, Mic, Palette, Radio, Database } from 'lucide-react';
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -12,6 +11,8 @@ import { cn } from '@/lib/utils';
 import * as vault from '@/lib/vault';
 import { S, saveProfile, setDevices, setPrefs, pref, person, toggleBlock, blip, audioOptions } from '@/lib/engine';
 import { confirmAction } from '@/views/Dialogs';
+import FileButton from '@/views/FileButton';
+import SettingsDialog from '@/views/SettingsDialog';
 
 const Field = ({ label, children }) => <div className="space-y-1.5"><Label>{label}</Label>{children}</div>;
 const Heading = ({ children }) => <h3 className="border-t pt-4 text-base font-semibold first:border-0 first:pt-0">{children}</h3>;
@@ -65,7 +66,7 @@ function Profile() {
       <Field label="Custom status"><Input id="note" maxLength={60} {...bind('note')} /></Field>
       <Field label="About me"><Textarea maxLength={200} {...bind('about')} /></Field>
       <Field label="Banner colour"><Input type="color" className="w-20" {...bind('banner')} /></Field>
-      <Field label="Photo"><Input type="file" accept="image/*" onChange={async (e) => { try { await saveProfile({ avatar: await shrink(e.target.files[0]) }); toast('Photo saved'); } catch { toast.error('Could not read that photo'); } }} /></Field>
+      <Field label="Photo"><FileButton id="up-avatar" accept="image/*" onChange={async (e) => { try { await saveProfile({ avatar: await shrink(e.target.files[0]) }); toast('Photo saved'); } catch { toast.error('Could not read that photo'); } }}>Upload photo</FileButton></Field>
       <Button id="save-profile" onClick={() => saveProfile({ ...f, name: f.name.trim() || S.account }).then(() => toast('Saved'))}>Save profile</Button>
     </>
   );
@@ -169,18 +170,7 @@ const SECTIONS = [['account', 'My account', User, Account], ['profile', 'Profile
 export default function Settings({ initial = 'account', onClose }) {
   const [id, setId] = useState(initial), [q, setQ] = useState('');
   const [, title, , Section] = SECTIONS.find((x) => x[0] === id);
-  return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="flex h-[85dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl sm:flex-row" aria-describedby={undefined}>
-        <nav className="flex shrink-0 gap-1 overflow-auto border-b bg-sidebar p-2 pr-12 sm:w-52 sm:flex-col sm:border-b-0 sm:border-r sm:pr-2">
-          <Input aria-label="Search settings" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} className="hidden sm:block" />
-          {SECTIONS.filter((x) => x[1].toLowerCase().includes(q.toLowerCase())).map(([key, label, Icon]) => <Button key={key} data-section={key} variant={id === key ? 'secondary' : 'ghost'} size="sm" className="shrink-0 justify-start" onClick={() => setId(key)}><Icon />{label}</Button>)}
-        </nav>
-        <div className="min-h-0 flex-1 space-y-4 overflow-auto p-5">
-          <DialogTitle>{title}</DialogTitle>
-          <Section key={id} />
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
+  const items = SECTIONS.filter((x) => x[1].toLowerCase().includes(q.toLowerCase())).map(([key, label, Icon]) => [key, label, null, Icon]);
+  const search = <Input aria-label="Search settings" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />;
+  return <SettingsDialog items={items} id={id} onSelect={setId} attr="data-section" title={title} header={search} onClose={onClose}><Section key={id} /></SettingsDialog>;
 }

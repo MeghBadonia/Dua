@@ -22,9 +22,9 @@ export function Soundboard() {
   if (!s) return null;
   const custom = expressions(s, 'sound');
   const Pad = ({ id, emoji, name }) => (
-    <div className="flex items-center rounded-md border">
-      <Button variant="ghost" size="sm" data-sound={id} className="min-w-0 flex-1 justify-start" onClick={() => fireSound(id)}><span>{emoji}</span><span className="truncate">{name}</span></Button>
-      <button type="button" title="Play this when I join voice" aria-label={`Use ${name} as my entrance sound`} className={pref('entrance') === id ? 'px-1.5 text-primary' : 'px-1.5 text-muted-foreground/40'} onClick={() => setPrefs({ entrance: pref('entrance') === id ? '' : id })}>★</button>
+    <div className="relative">
+      <Button variant="secondary" data-sound={id} className="h-20 w-full flex-col gap-1 px-1 whitespace-normal" onClick={() => fireSound(id)}><span className="text-2xl leading-none">{emoji}</span><span className="line-clamp-2 text-xs leading-tight">{name}</span></Button>
+      <button type="button" title="Play this when I join voice" aria-label={`Use ${name} as my entrance sound`} aria-pressed={pref('entrance') === id} className={pref('entrance') === id ? 'absolute right-1 top-0.5 text-primary' : 'absolute right-1 top-0.5 text-muted-foreground/40'} onClick={() => setPrefs({ entrance: pref('entrance') === id ? '' : id })}>★</button>
     </div>
   );
   return (
@@ -33,7 +33,7 @@ export function Soundboard() {
       <PopoverContent side="top" className="w-80 space-y-2">
         {!can(s, 'sounds') ? <p className="text-sm text-muted-foreground">The soundboard is turned off for members here.</p> : (
           <>
-            <div className="grid max-h-64 grid-cols-2 gap-1.5 overflow-auto">
+            <div className="grid max-h-72 grid-cols-3 gap-1.5 overflow-auto">
               {custom.map((x) => <Pad key={x.id} id={x.id} emoji={x.d.emoji || '🔊'} name={x.d.name} />)}
               {Object.entries(BUILTIN).map(([id, b]) => <Pad key={id} id={id} emoji={b.emoji} name={b.name} />)}
             </div>

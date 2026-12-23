@@ -1,17 +1,18 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
-import { Trash2 } from 'lucide-react';
+import { Trash2, LayoutDashboard, Smile, Sticker, Volume2, Tags, Users, ShieldCheck, History, Ban } from 'lucide-react';
 import * as vault from '@/lib/vault';
 import { S, get, list, put, rank, person, members, cfg, saveServer, saveNick, setRole, customRoles, rolesOf, hexColor, can, addMedia, expressions, playSound, createServer, serverOf } from '@/lib/engine';
 import Person from '@/views/Person';
 import { MediaImage } from '@/views/Extras';
+import FileButton from '@/views/FileButton';
+import SettingsDialog from '@/views/SettingsDialog';
 
 const Field = ({ label, children }) => <div className="space-y-1.5"><Label>{label}</Label>{children}</div>;
 const Row = ({ label, help, checked, onChange, id }) => (
@@ -38,24 +39,39 @@ function Overview({ s }) {
   const [nick, setNick] = useState(serverOf(s).nick || '');
   const bind = (k) => ({ value: f[k], disabled: !owner, onChange: (e) => setF({ ...f, [k]: e.target.value }) });
   const image = (key, w, h) => async (e) => { try { await saveServer(s, { [key]: await picture(e.target.files[0], w, h, 'image/jpeg', key === 'wallpaper' ? 150000 : key === 'icon' ? 20000 : 90000) }); toast('Saved'); } catch { toast.error('Could not read that image'); } };
+  const art = (v) => (v?.startsWith('data:image/') ? `url("${v}")` : undefined);
+  const PICTURES = [['icon', 'Icon', 96, 96], ['bannerImage', 'Banner', 480, 160], ['wallpaper', 'Wallpaper', 800, 500]];
   return (
     <>
-      <div className="flex gap-2"><Input id="nick" placeholder="Your nickname in this server" maxLength={30} value={nick} onChange={(e) => setNick(e.target.value)} /><Button variant="secondary" id="nick-save" onClick={() => saveNick(s, nick.trim()).then(() => toast('Saved'))}>Save</Button></div>
-      <Field label="Server name"><Input id="srv-name" maxLength={40} {...bind('name')} /></Field>
-      <Field label="Description"><Textarea maxLength={300} {...bind('about')} /></Field>
-      <Field label="Server tag (up to 4 characters, shown next to members)"><Input id="srv-tag" maxLength={4} {...bind('tag')} /></Field>
-      <div className="flex gap-6"><Field label="Accent colour"><Input id="srv-accent" type="color" className="w-20" {...bind('accent')} /></Field><Field label="Banner colour"><Input type="color" className="w-20" {...bind('banner')} /></Field></div>
+      <div id="server-preview" className="overflow-hidden rounded-xl border bg-card">
+        <div className="h-24 bg-muted bg-cover bg-center" style={{ backgroundColor: hexColor(f.banner), backgroundImage: art(c.bannerImage) }} />
+        <div className="flex gap-3 px-4 pb-4">
+          <div className="-mt-7 flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl border-4 border-card bg-cover font-semibold text-black" style={{ backgroundColor: hexColor(f.accent), backgroundImage: art(c.icon) }}>{art(c.icon) ? '' : f.name.slice(0, 2).toUpperCase()}</div>
+          <div className="min-w-0 pt-2">
+            <div className="flex items-center gap-2"><b className="truncate font-display text-lg">{f.name || serverOf(s).n}</b>{f.tag && <span className="rounded border px-1 text-[10px]">{f.tag}</span>}</div>
+            <p className="text-sm text-muted-foreground">{f.about || `${members(s).length} ${members(s).length === 1 ? 'member' : 'members'}`}</p>
+          </div>
+        </div>
+      </div>
       {owner && (
         <>
+          <Field label="Server name"><Input id="srv-name" maxLength={40} {...bind('name')} /></Field>
+          <Field label="Description"><Textarea maxLength={300} {...bind('about')} /></Field>
+          <Field label="Server tag (up to 4 characters, shown next to members)"><Input id="srv-tag" className="w-28" maxLength={4} {...bind('tag')} /></Field>
+          <div className="flex gap-6"><Field label="Accent colour"><Input id="srv-accent" type="color" className="w-20" {...bind('accent')} /></Field><Field label="Banner colour"><Input type="color" className="w-20" {...bind('banner')} /></Field></div>
           <Button id="srv-save" onClick={() => saveServer(s, { ...f, name: f.name.trim() || serverOf(s).n, banner: f.banner === '#3f3f46' ? '' : f.banner, accent: f.accent === '#eba937' && !c.accent ? '' : f.accent }).then(() => toast('Server saved'))}>Save changes</Button>
-          <Field label="Server icon"><Input type="file" accept="image/*" onChange={image('icon', 96, 96)} /></Field>
-          <Field label="Banner image"><Input type="file" accept="image/*" onChange={image('bannerImage', 480, 160)} /></Field>
-          <Field label="Chat wallpaper"><Input type="file" accept="image/*" onChange={image('wallpaper', 800, 500)} /></Field>
-          <Button variant="secondary" onClick={() => saveServer(s, { icon: '', bannerImage: '', wallpaper: '', accent: '' }).then(() => toast('Pictures and accent removed'))}>Remove pictures and accent</Button>
+          <h3 className="border-t pt-4 text-base font-semibold">Pictures</h3>
+          <div className="flex flex-wrap gap-2">
+            {PICTURES.map(([key, label, w, h]) => <FileButton key={key} id={'up-' + key} accept="image/*" onChange={image(key, w, h)}>{label}</FileButton>)}
+            <Button variant="ghost" onClick={() => saveServer(s, { icon: '', bannerImage: '', wallpaper: '', accent: '' }).then(() => toast('Pictures and accent removed'))}>Remove pictures and accent</Button>
+          </div>
+          <h3 className="border-t pt-4 text-base font-semibold">New members</h3>
           <Row label="Announce when someone joins" checked={!!c.welcome} id="srv-welcome" onChange={(v) => saveServer(s, { welcome: v })} />
           {c.welcome && <Field label="Join message"><Input defaultValue={c.welcomeText || 'joined the server. Say hello!'} maxLength={120} onBlur={(e) => saveServer(s, { welcomeText: e.target.value })} /></Field>}
         </>
       )}
+      <h3 className="border-t pt-4 text-base font-semibold">You in this server</h3>
+      <Field label="Nickname"><div className="flex gap-2"><Input id="nick" placeholder={person(S.me).name} maxLength={30} value={nick} onChange={(e) => setNick(e.target.value)} /><Button variant="secondary" id="nick-save" onClick={() => saveNick(s, nick.trim()).then(() => toast('Saved'))}>Save</Button></div></Field>
       <Button variant="outline" onClick={() => createServer(`${f.name} copy`, s).then(() => toast('New server made with the same channels, roles and look'))}>Make a new server from this one</Button>
     </>
   );
@@ -65,7 +81,6 @@ function Media({ s, type }) {
   const [name, setName] = useState(''), [emoji, setEmoji] = useState('🔊');
   const upload = async (e) => {
     const file = e.target.files[0];
-    e.target.value = '';
     if (!file) return;
     const label = (name.trim() || file.name.replace(/\.[^.]+$/, '')).replace(type === 'emoji' ? /[^a-zA-Z0-9_]/g : /[<>]/g, '').slice(0, 32) || type;
     try {
@@ -84,7 +99,7 @@ function Media({ s, type }) {
         <div className="flex flex-wrap gap-2">
           <Input className="w-40" placeholder="Name (optional)" value={name} onChange={(e) => setName(e.target.value)} />
           {type === 'sound' && <Input className="w-16" aria-label="Emoji" maxLength={4} value={emoji} onChange={(e) => setEmoji(e.target.value)} />}
-          <Input id={'up-' + type} className="w-64" type="file" accept={type === 'sound' ? 'audio/*' : 'image/*'} onChange={upload} />
+          <FileButton id={'up-' + type} accept={type === 'sound' ? 'audio/*' : 'image/*'} onChange={upload}>Upload {type}</FileButton>
         </div>
       ) : <p className="text-sm">Only moderators can add these here.</p>}
       {!items.length && <p className="text-sm text-muted-foreground">Nothing added yet.</p>}
@@ -180,19 +195,10 @@ function Audit({ s }) {
   );
 }
 
-const SECTIONS = [['overview', 'Overview', Overview], ['emoji', 'Emoji', (p) => <Media {...p} type="emoji" />], ['sticker', 'Stickers', (p) => <Media {...p} type="sticker" />], ['sound', 'Soundboard', (p) => <Media {...p} type="sound" />], ['roles', 'Roles', Roles], ['members', 'Members', People], ['safety', 'Permissions & AutoMod', Safety], ['audit', 'Audit log', Audit], ['bans', 'Bans', Bans]];
+const SECTIONS = [['overview', 'Overview', Overview, LayoutDashboard], ['emoji', 'Emoji', (p) => <Media {...p} type="emoji" />, Smile], ['sticker', 'Stickers', (p) => <Media {...p} type="sticker" />, Sticker], ['sound', 'Soundboard', (p) => <Media {...p} type="sound" />, Volume2], ['roles', 'Roles', Roles, Tags], ['members', 'Members', People, Users], ['safety', 'Permissions & AutoMod', Safety, ShieldCheck], ['audit', 'Audit log', Audit, History], ['bans', 'Bans', Bans, Ban]];
 export default function ServerSettings({ s, initial = 'overview', onClose }) {
   const [id, setId] = useState(initial);
   const [, title, Section] = SECTIONS.find((x) => x[0] === id);
   if (!serverOf(s)) return null;
-  return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="flex h-[85dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl sm:flex-row" aria-describedby={undefined}>
-        <nav className="flex shrink-0 gap-1 overflow-auto border-b bg-sidebar p-2 pr-12 sm:w-52 sm:flex-col sm:border-b-0 sm:border-r sm:pr-2">
-          {SECTIONS.map(([key, label]) => <Button key={key} data-server-section={key} variant={id === key ? 'secondary' : 'ghost'} size="sm" className="shrink-0 justify-start" onClick={() => setId(key)}>{label}</Button>)}
-        </nav>
-        <div className="min-h-0 flex-1 space-y-4 overflow-auto p-5"><DialogTitle>{title}</DialogTitle><Section key={id} s={s} /></div>
-      </DialogContent>
-    </Dialog>
-  );
+  return <SettingsDialog items={SECTIONS} id={id} onSelect={setId} attr="data-server-section" title={title} onClose={onClose}><Section key={id} s={s} /></SettingsDialog>;
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { SmilePlus, Reply, Pencil, Trash2, Pin, Paperclip, Send, Mic, X, FileIcon, UserPlus, Bookmark, Clock, Forward, Hand } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -24,7 +24,7 @@ const SMILES = { ':)': '🙂', ':-)': '🙂', ':(': '🙁', ':D': '😄', ';)': 
 const emojify = (t) => (pref('emoticons') && !t.includes('`') ? t.replace(/(^|\s)(:-\)|:\)|:\(|:D|;\)|:P|<3|:O)(?=\s|$)/g, (_, a, e) => a + SMILES[e]) : t);
 
 function rich(text, s) {
-  return text.split(/(```[\s\S]+?```|`[^`\n]+`|\*\*[^*]+\*\*|\*[^*\n]+\*|~~[^~]+~~|\|\|[^|]+\|\||https?:\/\/\S+|@[\p{L}\p{N}_]+|:[a-zA-Z0-9_]{1,32}:|^> .*$|^#{1,3} .*$)/gmu).filter(Boolean).map((t, i) => {
+  return text.split(/(```[\s\S]+?```|`[^`\n]+`|\*\*[^*]+\*\*|\*[^*\n]+\*|~~[^~]+~~|\|\|[^|]+\|\||https?:\/\/\S+|@[\p{L}\p{N}_]+|:[a-zA-Z0-9_]{1,32}:|^> .*(?:\n|$)|^#{1,3} .*(?:\n|$))/gmu).filter(Boolean).map((t, i) => {
     if (t.startsWith('```') && t.endsWith('```') && t.length > 6) return <pre key={i} className="my-1 overflow-x-auto rounded-md border bg-muted p-2 font-mono text-xs">{t.slice(3, -3).trim()}</pre>;
     if (/^`.+`$/.test(t)) return <code key={i} className="rounded bg-muted px-1 py-0.5 font-mono text-xs">{t.slice(1, -1)}</code>;
     if (/^\*\*.+\*\*$/.test(t)) return <b key={i}>{t.slice(2, -2)}</b>;
@@ -33,8 +33,8 @@ function rich(text, s) {
     if (/^https?:\/\//.test(t)) return <a key={i} className="text-sky-400 underline" href={t} target="_blank" rel="noopener noreferrer">{t}</a>;
     if (/^\|\|.+\|\|$/.test(t)) return <Spoiler key={i}>{t.slice(2, -2)}</Spoiler>;
     if (/^:\w+:$/.test(t)) { const e = findEmoji(s, t.slice(1, -1)); return e ? <MediaImage key={i} file={e.d.file} s={s} alt={t} className="inline size-6 object-contain align-text-bottom" /> : t; }
-    if (t.startsWith('> ')) return <span key={i} className="block border-l-4 pl-2 text-muted-foreground">{t.slice(2)}</span>;
-    if (/^#{1,3} /.test(t)) return <span key={i} className={cn('block font-display font-bold', ['text-2xl', 'text-xl', 'text-lg'][t.indexOf(' ') - 1])}>{t.slice(t.indexOf(' ') + 1)}</span>;
+    if (t.startsWith('> ')) return <span key={i} className="block border-l-4 pl-2 text-muted-foreground">{t.slice(2).trimEnd()}</span>;
+    if (/^#{1,3} /.test(t)) return <span key={i} className={cn('block font-display font-bold', ['text-2xl', 'text-xl', 'text-lg'][t.indexOf(' ') - 1])}>{t.slice(t.indexOf(' ') + 1).trimEnd()}</span>;
     if (t.startsWith('@')) return <span key={i} className="rounded bg-sky-500/20 px-0.5 text-sky-300">{t}</span>;
     return t;
   });
@@ -52,6 +52,13 @@ function Attachment({ file, s }) {
   return <Button variant="outline" asChild><a href={url} download={file.name}><FileIcon />{file.name}</a></Button>;
 }
 
+const dayName = (t) => {
+  const d = new Date(t), now = new Date();
+  if (d.toDateString() === now.toDateString()) return 'Today';
+  if (d.toDateString() === new Date(now - 86400000).toDateString()) return 'Yesterday';
+  return d.toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' });
+};
+const clock = (t) => new Date(t).toLocaleTimeString([], { timeStyle: 'short' });
 const reactionsOf = (s, msg) => {
   const out = {};
   for (const r of list(s, 'react')) if (r.d.msg === msg && !String(r.d.e).startsWith('poll:')) (out[r.d.e] ||= []).push(r.by);
@@ -107,7 +114,7 @@ function Message({ m, s, grouped, onReply, onEdit }) {
         <div data-msg className={cn('group relative flex gap-3 px-4 py-0.5 hover:bg-muted/40', !grouped && (pref('compact') ? 'mt-1' : 'mt-3'), mentions(m) && 'border-l-2 border-amber-400 bg-amber-400/5')}>
           {pref('compact') ? null : grouped ? <div className="w-8 shrink-0" /> : <button type="button" aria-label="View profile" className="h-8 shrink-0" onClick={() => openProfile(m.by, s)}><Person user={m.by} s={s} /></button>}
           <div className="min-w-0 flex-1 text-sm">
-            {!grouped && <div className="flex items-baseline gap-2"><span className="font-semibold">{person(m.by, s).name}</span><span className="text-xs text-muted-foreground">{new Date(d.t).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</span></div>}
+            {!grouped && <div className="flex items-baseline gap-2"><span className="font-semibold">{person(m.by, s).name}</span><span className="text-xs text-muted-foreground">{clock(d.t)}</span></div>}
             {d.reply && <div className="truncate border-l-2 pl-2 text-xs text-muted-foreground">{quoted ? `${person(quoted.by, s).name}: ${quoted.d.text || quoted.d.file?.name}` : 'Original message removed'}</div>}
             {hidden && <button type="button" data-automod className="text-xs italic text-muted-foreground" onClick={() => setRevealed(mine || mod)}>Hidden by AutoMod{(mine || mod) && ', tap to show'}</button>}
             {d.poll && !hidden && <Poll m={m} s={s} />}
@@ -193,6 +200,7 @@ export default function Chat({ s, c }) {
     <div className="flex h-full min-h-0 flex-col" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); upload(e.dataTransfer.files); }}>
       {channel?.d.topic && <div id="topic" className="shrink-0 truncate border-b px-4 py-1.5 text-xs text-muted-foreground">{channel.d.topic}</div>}
       <div id="msgs" ref={box} className="min-h-0 flex-1 overflow-auto bg-cover bg-center py-3" style={server.wallpaper?.startsWith('data:image/') && pref('serverThemes') ? { backgroundImage: `linear-gradient(color-mix(in oklab, var(--background) 82%, transparent), color-mix(in oklab, var(--background) 82%, transparent)), url("${server.wallpaper}")` } : undefined} onScroll={(e) => { const b = e.currentTarget; atEnd.current = b.scrollHeight - b.scrollTop - b.clientHeight < 80; }} onLoadCapture={stick}>
+        <div className="flex min-h-full flex-col justify-end">
         {!msgs.length && (
           <div className="space-y-2 px-4 py-6">
             <h2 className="text-3xl font-semibold">{name}</h2>
@@ -201,23 +209,32 @@ export default function Chat({ s, c }) {
           </div>
         )}
         {server.welcome && c === 'c.general' && list(s, 'member').filter((r) => r.d.joined).sort((a, b) => a.d.joined - b.d.joined).map((r) => <div key={r.id} data-joined className="px-4 py-0.5 text-xs text-muted-foreground"><b className="text-foreground">{person(r.by, s).name}</b> {String(server.welcomeText || 'joined the server. Say hello!')}</div>)}
-        {msgs.map((m, i) => <Message key={m.id} m={m} s={s} grouped={i > 0 && msgs[i - 1].by === m.by && m.d.t - msgs[i - 1].d.t < 300000 && !m.d.reply}
-          onReply={(x) => { setReply(x.id); input.current.focus(); }} onEdit={(x) => { setEditing(x.id); change(x.d.text || ''); input.current.focus(); }} />)}
+        {msgs.map((m, i) => {
+          const prev = msgs[i - 1], newDay = !prev || new Date(prev.d.t).toDateString() !== new Date(m.d.t).toDateString();
+          return (
+            <Fragment key={m.id}>
+              {newDay && <div className="mt-3 flex items-center gap-3 px-4 text-xs text-muted-foreground"><span className="h-px flex-1 bg-border" />{dayName(m.d.t)}<span className="h-px flex-1 bg-border" /></div>}
+              <Message m={m} s={s} grouped={!newDay && prev.by === m.by && m.d.t - prev.d.t < 300000 && !m.d.reply}
+                onReply={(x) => { setReply(x.id); input.current.focus(); }} onEdit={(x) => { setEditing(x.id); change(x.d.text || ''); input.current.focus(); }} />
+            </Fragment>
+          );
+        })}
+        </div>
       </div>
       <div className="px-4 pb-3">
         {suggestions.length > 0 && <div className="mb-1 flex flex-wrap gap-1">{suggestions.map((u) => <Button key={u} size="xs" variant="secondary" onClick={() => { change(text.replace(/@[\p{L}\p{N}_]*$/u, '@' + person(u, s).name + ' ')); input.current?.focus(); }}>@{person(u, s).name}</Button>)}</div>}
         {(replying || editing) && <div className="flex items-center gap-2 text-xs text-muted-foreground">{editing ? 'Editing message' : `Replying to ${person(replying.by, s).name}`}<Button variant="ghost" size="icon-xs" aria-label="Cancel" onClick={() => { setReply(null); setEditing(null); change(''); }}><X /></Button></div>}
         {mustAccept ? (
           <div className="space-y-2 rounded-xl border bg-card p-3 text-sm"><b>Server rules</b><p className="max-h-32 overflow-auto whitespace-pre-wrap">{server.rules}</p><Button size="sm" id="accept-rules" onClick={() => saveLocal('accepted', { ...S.accepted, [s]: server.rules })}><Hand />I agree</Button></div>
-        ) : !mayPost ? <div id="readonly" className="rounded-xl border bg-card p-3 text-sm text-muted-foreground">Only moderators can post in this channel.</div> : <div className="flex items-end gap-1 rounded-xl border bg-card p-1.5">
+        ) : !mayPost ? <div id="readonly" className="rounded-xl border bg-card p-3 text-sm text-muted-foreground">Only moderators can post in this channel.</div> : <div className="flex flex-wrap items-end gap-1 rounded-xl border bg-card p-1.5 sm:flex-nowrap">
           {mayFile && <Button variant="ghost" size="icon-sm" aria-label="Attach file" onClick={() => file.current.click()}><Paperclip /></Button>}
           <PollButton s={s} c={c} />
-          <Textarea id="text" ref={input} rows={1} maxLength={4000} placeholder={`Message ${name}`} value={text} className="max-h-40 min-h-8 resize-none border-0 bg-transparent py-1.5 shadow-none focus-visible:ring-0 dark:bg-transparent"
+          <Textarea id="text" ref={input} rows={1} maxLength={4000} placeholder={`Message ${name}`} value={text} className="order-first max-h-40 min-h-8 basis-full resize-none sm:order-none sm:basis-0 sm:flex-1 border-0 bg-transparent py-1.5 shadow-none focus-visible:ring-0 dark:bg-transparent"
             onChange={(e) => { change(e.target.value); if (Date.now() - lastTyping.current > 2000) { lastTyping.current = Date.now(); typing(s, c); } }}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } if (e.key === 'Escape') { setReply(null); setEditing(null); } }}
             onPaste={(e) => upload(e.clipboardData.files)} />
           <Popover>
-            <PopoverTrigger asChild><Button variant="ghost" size="icon-sm" aria-label="Emoji"><SmilePlus /></Button></PopoverTrigger>
+            <PopoverTrigger asChild><Button variant="ghost" size="icon-sm" className="ml-auto sm:ml-0" aria-label="Emoji"><SmilePlus /></Button></PopoverTrigger>
             <PopoverContent align="end" className="flex max-h-72 w-72 flex-wrap gap-0.5 overflow-auto p-2">{expressions(s, 'emoji').map((e) => <Button key={e.id} variant="ghost" size="icon-sm" data-emoji={e.d.name} onClick={() => change(text + `:${e.d.name}:`)}><MediaImage file={e.d.file} s={s} alt={e.d.name} className="size-5" /></Button>)}{EMOJI.map((e) => <Button key={e} variant="ghost" size="icon-sm" onClick={() => change(text + e)}>{e}</Button>)}</PopoverContent>
           </Popover>
           {!isDM(s) && <StickerButton s={s} c={c} />}
