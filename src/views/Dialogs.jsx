@@ -3,13 +3,14 @@ import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import Settings from '@/views/Settings';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import * as vault from '@/lib/vault';
-import { S, put, createServer, joinServer, inviteLink, saveProfile, setDevices, serverOf, open } from '@/lib/engine';
+import { put, createServer, joinServer, inviteLink, serverOf, open, pref } from '@/lib/engine';
 
 // tiny global opener, so any component can show a dialog
 let state = { kind: null }, confirmState = null, refresh = () => {};
@@ -34,7 +35,7 @@ function Invite({ s }) {
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground">Anyone with this link can join, so share it only with people you trust. Someone already in the server needs to be online.</p>
-      <Textarea id="invite-out" readOnly value={link} rows={4} className="break-all font-mono text-xs" />
+      <Textarea id="invite-out" readOnly value={link} rows={4} className={'break-all font-mono text-xs' + (pref('streamer') ? ' blur-sm select-none' : '')} />
       <Button className="w-full" onClick={() => navigator.clipboard.writeText(link).then(() => toast('Invite copied'), () => toast('Select the link and copy it'))}>Copy invite link</Button>
     </div>
   );
@@ -61,43 +62,7 @@ function ServerName({ s }) {
   const [name, setName] = useState(serverOf(s)?.n || '');
   return <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (name.trim()) { put(s, 'server', { name: name.trim() }, 'meta'); close(); } }}><Field label="Server name"><Input maxLength={40} value={name} onChange={(e) => setName(e.target.value)} /></Field><Button type="submit" className="w-full">Save</Button></form>;
 }
-const shrink = (file) => new Promise((ok, no) => {
-  const i = new Image(), u = URL.createObjectURL(file);
-  i.onload = () => { const c = Object.assign(document.createElement('canvas'), { width: 96, height: 96 }), k = Math.max(96 / i.width, 96 / i.height); c.getContext('2d').drawImage(i, (96 - i.width * k) / 2, (96 - i.height * k) / 2, i.width * k, i.height * k); URL.revokeObjectURL(u); ok(c.toDataURL('image/jpeg', 0.8)); };
-  i.onerror = no; i.src = u;
-});
-function SettingsPanel() {
-  const [name, setName] = useState(S.profile.name || S.account), [about, setAbout] = useState(S.profile.about || '');
-  const [devices, setList] = useState([]), [turn, setTurn] = useState({ urls: '', username: '', credential: '' });
-  useEffect(() => { navigator.mediaDevices?.enumerateDevices().then(setList); vault.metaGet('turn').then((t) => t && setTurn(t)); }, []);
-  const picker = (label, kind, key) => <Field label={label}><NativeSelect className="w-full" value={S.devices[key] || ''} onChange={(e) => setDevices({ [key]: e.target.value })}><NativeSelectOption value="">Default</NativeSelectOption>{devices.filter((d) => d.kind === kind && d.deviceId).map((d, i) => <NativeSelectOption key={d.deviceId} value={d.deviceId}>{d.label || `${label} ${i + 1}`}</NativeSelectOption>)}</NativeSelect></Field>;
-  const backup = async () => { const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(await vault.exportBackup()), download: 'commons-backup.json' }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); };
-  return (
-    <Tabs defaultValue="profile">
-      <TabsList className="w-full"><TabsTrigger value="profile">Profile</TabsTrigger><TabsTrigger value="voice">Voice</TabsTrigger><TabsTrigger value="data">Data</TabsTrigger></TabsList>
-      <TabsContent value="profile" className="space-y-3 pt-2">
-        <Field label="Display name"><Input id="display-name" maxLength={30} value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        <Field label="About"><Textarea maxLength={200} value={about} onChange={(e) => setAbout(e.target.value)} /></Field>
-        <Field label="Photo"><Input type="file" accept="image/*" onChange={async (e) => { try { await saveProfile({ avatar: await shrink(e.target.files[0]) }); toast('Photo saved'); } catch { toast.error('Could not read that photo'); } }} /></Field>
-        <Button onClick={() => saveProfile({ name: name.trim() || S.account, about }).then(() => toast('Saved'))}>Save profile</Button>
-      </TabsContent>
-      <TabsContent value="voice" className="space-y-3 pt-2">
-        {picker('Microphone', 'audioinput', 'mic')}{picker('Camera', 'videoinput', 'cam')}
-        <p className="text-xs text-muted-foreground">Applies the next time you join voice.</p>
-        <Button variant="secondary" onClick={async () => toast(window.Notification ? 'Notifications: ' + (await Notification.requestPermission()) : 'Not supported here')}>Enable notifications</Button>
-        <Field label="TURN relay (only if calls fail to connect)">{['urls', 'username', 'credential'].map((k) => <Input key={k} type={k === 'credential' ? 'password' : 'text'} placeholder={{ urls: 'turn:host:3478', username: 'username', credential: 'password' }[k]} value={turn[k]} onChange={(e) => setTurn({ ...turn, [k]: e.target.value })} />)}</Field>
-        <Button variant="secondary" onClick={() => vault.metaSet('turn', turn).then(() => toast('Saved. Log in again to use it.'))}>Save relay</Button>
-      </TabsContent>
-      <TabsContent value="data" className="space-y-3 pt-2">
-        <p className="text-sm text-muted-foreground">Backups stay encrypted with your password. Restore from the login screen.</p>
-        <Button id="export" variant="secondary" onClick={backup}>Download backup</Button>
-        <Button variant="destructive" onClick={() => confirmAction('Delete account?', 'Your identity, servers and messages are erased from this device. This cannot be undone.', async () => { await vault.deleteAccount(S.account); location.reload(); })}>Delete account</Button>
-      </TabsContent>
-    </Tabs>
-  );
-}
-
-const TITLES = { add: ['Add a server', 'Start your own or join one.'], invite: ['Invite people', ''], channel: ['Create channel', ''], server: ['Server settings', ''], settings: ['Settings', ''] };
+const TITLES = { add: ['Add a server', 'Start your own or join one.'], invite: ['Invite people', ''], channel: ['Create channel', ''], server: ['Server settings', ''] };
 export function Dialogs() {
   const [, setTick] = useState(0);
   refresh = () => setTick((n) => n + 1);
@@ -105,16 +70,16 @@ export function Dialogs() {
   const { kind, s, extra } = state, [title, description] = TITLES[kind] || ['', ''];
   return (
     <>
-      <Dialog open={!!kind} onOpenChange={(o) => !o && close()}>
+      <Dialog open={!!kind && kind !== 'settings'} onOpenChange={(o) => !o && close()}>
         <DialogContent className="max-h-[90dvh] overflow-auto" aria-describedby={undefined}>
           <DialogHeader><DialogTitle>{title}</DialogTitle>{description && <DialogDescription>{description}</DialogDescription>}</DialogHeader>
           {kind === 'add' && <AddServer />}
           {kind === 'invite' && <Invite s={s} />}
           {kind === 'channel' && <NewChannel s={s} kind={extra} />}
           {kind === 'server' && <ServerName s={s} />}
-          {kind === 'settings' && <SettingsPanel />}
         </DialogContent>
       </Dialog>
+      {kind === 'settings' && <Settings initial={extra} onClose={close} />}
       <AlertDialog open={!!confirmState} onOpenChange={(o) => { if (!o) { confirmState = null; refresh(); } }}>
         <AlertDialogContent>
           <AlertDialogHeader><AlertDialogTitle>{confirmState?.title}</AlertDialogTitle><AlertDialogDescription>{confirmState?.text}</AlertDialogDescription></AlertDialogHeader>

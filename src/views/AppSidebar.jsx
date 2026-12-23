@@ -1,12 +1,15 @@
+import { useState } from 'react';
 import { toast } from 'sonner';
-import { Hash, Volume2, Plus, ChevronDown, UserPlus, Settings, LogOut, Trash2, MessageSquare, Mic, MicOff, PhoneOff } from 'lucide-react';
+import { Hash, Volume2, Plus, ChevronDown, UserPlus, Settings, LogOut, Trash2, MessageSquare, Mic, MicOff, PhoneOff, Headphones, HeadphoneOff, ChevronUp, Users, BellOff, CheckCheck } from 'lucide-react';
 import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupAction, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuAction, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarMenuSub, SidebarMenuSubItem, useSidebar } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuSubContent } from '@/components/ui/dropdown-menu';
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu';
 import { Separator } from '@/components/ui/separator';
 import { cn } from '@/lib/utils';
-import { S, list, unread, mentions, isDM, dms, dmPeer, person, rank, put, open, serverOf, leaveServer, voiceMembers, joinVoice, leaveVoice, toggleVoice, saveProfile, get } from '@/lib/engine';
+import { S, list, unread, mentions, isDM, dms, dmPeer, person, rank, put, open, serverOf, leaveServer, voiceMembers, joinVoice, leaveVoice, toggleVoice, saveProfile, get, set, setDevices, setPrefs, pref, friendsAndRequests, markServerRead } from '@/lib/engine';
+import { openProfile } from '@/views/Profile';
 import Person from '@/views/Person';
 import { openDialog, confirmAction } from '@/views/Dialogs';
 
@@ -22,9 +25,36 @@ function RailButton({ label, active, dot, children, ...props }) {
   );
 }
 
+const STATUS = { online: 'Online', idle: 'Idle', dnd: 'Do not disturb', invisible: 'Invisible' };
+
+function AudioMenu({ input }) {
+  const [devices, setList] = useState([]);
+  const key = input ? 'mic' : 'spk', off = input ? !(S.voice ? S.voice.mic && !S.voice.deaf : S.pre.mic && !S.pre.deaf) : (S.voice || S.pre).deaf;
+  const Icon = input ? (off ? MicOff : Mic) : off ? HeadphoneOff : Headphones;
+  return (
+    <div className="flex">
+      <Button id={input ? 'me-mic' : 'me-deaf'} size="icon-sm" variant="ghost" aria-label={input ? 'Toggle mute' : 'Toggle deafen'} className={cn(off && 'text-destructive')} onClick={() => toggleVoice(input ? 'mic' : 'deaf')}><Icon /></Button>
+      <DropdownMenu onOpenChange={(o) => o && navigator.mediaDevices?.enumerateDevices().then(setList)}>
+        <DropdownMenuTrigger asChild><Button size="icon-sm" variant="ghost" className="w-4" aria-label={input ? 'Input options' : 'Output options'}><ChevronUp className="size-3" /></Button></DropdownMenuTrigger>
+        <DropdownMenuContent side="top" className="w-60">
+          <DropdownMenuLabel>{input ? 'Input device' : 'Output device'}</DropdownMenuLabel>
+          <DropdownMenuRadioGroup value={S.devices[key] || ''} onValueChange={(v) => setDevices({ [key]: v })}>
+            <DropdownMenuRadioItem value="">Default</DropdownMenuRadioItem>
+            {devices.filter((d) => d.kind === (input ? 'audioinput' : 'audiooutput') && d.deviceId && d.deviceId !== 'default').map((d, i) => <DropdownMenuRadioItem key={d.deviceId} value={d.deviceId}>{d.label || `Device ${i + 1}`}</DropdownMenuRadioItem>)}
+          </DropdownMenuRadioGroup>
+          {!input && <div className="px-2 py-1 text-xs">Output volume<input type="range" min="0" max="100" className="w-full accent-primary" value={pref('outputVolume')} onKeyDown={(e) => e.stopPropagation()} onChange={(e) => setPrefs({ outputVolume: +e.target.value })} /></div>}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={() => openDialog('settings', null, 'voice')}><Settings />Voice settings</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+}
+
 export default function AppSidebar({ channel }) {
   const { setOpenMobile } = useSidebar();
-  const { s } = S.view, dm = isDM(s), server = serverOf(s);
+  const { s } = S.view, home = s === 'home', dm = isDM(s) || home, server = serverOf(s);
+  const requests = friendsAndRequests().filter((x) => x.state === 'incoming').length;
   const go = (space, c) => { open(space, c); setOpenMobile(false); };
   const hasUnread = (sid) => list(sid, 'channel').some((c) => unread(sid, c.id).length);
   const channels = server ? list(s, 'channel') : [];
@@ -33,9 +63,21 @@ export default function AppSidebar({ channel }) {
     <Sidebar>
       <div className="flex h-full min-h-0">
         <nav className="flex w-16 shrink-0 flex-col gap-2 overflow-auto border-r py-3">
-          <RailButton label="Direct messages" active={dm} dot={dms().some((d) => unread(d, 'dm').length)} onClick={() => open(dms()[0] || 'dm:', 'dm')}><MessageSquare /></RailButton>
+          <RailButton label="Direct messages" active={dm} dot={requests > 0 || dms().some((d) => unread(d, 'dm').length)} onClick={() => open('home')}><MessageSquare /></RailButton>
           <Separator className="mx-auto !w-8" />
-          {S.servers.map((x) => <RailButton key={x.s} label={x.n} active={x.s === s} dot={hasUnread(x.s)} onClick={() => open(x.s, '')}>{x.n.slice(0, 2).toUpperCase()}</RailButton>)}
+          {S.servers.map((x) => {
+            const muted = pref('mutedServers').includes(x.s);
+            return (
+              <ContextMenu key={x.s}>
+                <ContextMenuTrigger asChild><div><RailButton label={x.n} active={x.s === s} dot={!muted && hasUnread(x.s)} onClick={() => open(x.s, '')}>{x.n.slice(0, 2).toUpperCase()}</RailButton></div></ContextMenuTrigger>
+                <ContextMenuContent>
+                  <ContextMenuItem onClick={() => markServerRead(x.s)}><CheckCheck />Mark as read</ContextMenuItem>
+                  <ContextMenuItem onClick={() => openDialog('invite', x.s)}><UserPlus />Invite people</ContextMenuItem>
+                  <ContextMenuItem onClick={() => setPrefs({ mutedServers: muted ? pref('mutedServers').filter((v) => v !== x.s) : [...pref('mutedServers'), x.s] })}><BellOff />{muted ? 'Unmute server' : 'Mute server'}</ContextMenuItem>
+                </ContextMenuContent>
+              </ContextMenu>
+            );
+          })}
           <RailButton label="Add a server" id="add" onClick={() => openDialog('add')}><Plus /></RailButton>
         </nav>
         <div className="flex min-w-0 flex-1 flex-col">
@@ -51,7 +93,7 @@ export default function AppSidebar({ channel }) {
                   <DropdownMenuItem variant="destructive" onClick={() => confirmAction(`Leave ${server.n}?`, 'Its messages are deleted from this device.', () => leaveServer(s))}><LogOut />Leave server</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
-            ) : <span className="px-2 font-semibold">{dm ? 'Direct messages' : 'Commons'}</span>}
+            ) : <span className="px-2 font-semibold">{dm ? 'Messages' : 'Commons'}</span>}
           </SidebarHeader>
           <SidebarContent>
             {server && [['text', 'Text channels'], ['voice', 'Voice channels']].map(([kind, label]) => (
@@ -77,8 +119,13 @@ export default function AppSidebar({ channel }) {
             ))}
             {dm && (
               <SidebarGroup><SidebarGroupContent><SidebarMenu>
+                <SidebarMenuItem>
+                  <SidebarMenuButton id="friends" isActive={home} onClick={() => go('home')}><Users /><span>Friends</span></SidebarMenuButton>
+                  {requests > 0 && <SidebarMenuBadge className="bg-destructive text-white">{requests}</SidebarMenuBadge>}
+                </SidebarMenuItem>
+                <SidebarGroupLabel>Direct messages</SidebarGroupLabel>
                 {!dms().length && <p className="px-2 text-xs text-muted-foreground">No conversations yet. Click a member in a server to message them.</p>}
-                {dms().map((d) => (
+                {dms().filter((d) => !S.blocked.includes(dmPeer(d))).map((d) => (
                   <SidebarMenuItem key={d}>
                     <SidebarMenuButton isActive={d === s} onClick={() => go(d, 'dm')}><Person user={dmPeer(d)} status className="!size-6" /><span>{person(dmPeer(d)).name}</span></SidebarMenuButton>
                     {unread(d, 'dm').length > 0 && <SidebarMenuBadge>{unread(d, 'dm').length}</SidebarMenuBadge>}
@@ -94,22 +141,31 @@ export default function AppSidebar({ channel }) {
                 <Button size="icon-sm" variant="ghost" aria-label="Disconnect" onClick={leaveVoice}><PhoneOff /></Button>
               </div>
             )}
-            <div className="flex items-center gap-1">
+            <div className="flex items-center">
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button id="me" variant="ghost" className="h-auto min-w-0 flex-1 justify-start gap-2 px-1.5 py-1">
                     <Person user={S.me} status />
-                    <span className="min-w-0 text-left"><span className="block truncate text-sm">{person(S.me).name}</span><span className="block text-xs font-normal text-muted-foreground">{{ online: 'Online', idle: 'Idle', dnd: 'Do not disturb' }[S.profile.presence || 'online']}</span></span>
+                    <span className="min-w-0 text-left"><span className="block truncate text-sm">{person(S.me).name}</span><span className="block truncate text-xs font-normal text-muted-foreground">{S.profile.note || STATUS[S.profile.presence || 'online']}</span></span>
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent side="top" align="start" className="w-52">
-                  {[['online', 'Online'], ['idle', 'Idle'], ['dnd', 'Do not disturb']].map(([v, l]) => <DropdownMenuItem key={v} onClick={() => saveProfile({ presence: v })}>{l}</DropdownMenuItem>)}
+                <DropdownMenuContent side="top" align="start" className="w-64">
+                  <div className="h-12 rounded-t-sm" style={{ background: S.profile.banner || 'var(--muted)' }} />
+                  <DropdownMenuLabel>{person(S.me).name}<div className="text-xs font-normal text-muted-foreground">{[S.account, S.profile.pronouns].filter(Boolean).join(' · ')}</div>{S.profile.note && <div className="mt-1 text-xs font-normal">{S.profile.note}</div>}</DropdownMenuLabel>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={() => navigator.clipboard.writeText(S.me).then(() => toast('User ID copied'))}>Copy my user ID</DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => location.reload()}><LogOut />Log out</DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => openDialog('settings', null, 'profile')}>Edit profile</DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => openProfile(S.me)}>View profile</DropdownMenuItem>
+                  <DropdownMenuSub>
+                    <DropdownMenuSubTrigger>{STATUS[S.profile.presence || 'online']}</DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent>{Object.entries(STATUS).map(([v, l]) => <DropdownMenuItem key={v} onClick={() => saveProfile({ presence: v })}>{l}</DropdownMenuItem>)}</DropdownMenuSubContent>
+                  </DropdownMenuSub>
+                  <DropdownMenuSeparator />
+                  {!pref('streamer') && <DropdownMenuItem onClick={() => navigator.clipboard.writeText(S.me).then(() => toast('User ID copied'))}>Copy my user ID</DropdownMenuItem>}
+                  <DropdownMenuItem onClick={() => location.reload()}><LogOut />Switch account</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
-              {S.voice && <Button size="icon-sm" variant="ghost" aria-label="Toggle mute" onClick={() => toggleVoice('mic')}>{S.voice.mic ? <Mic /> : <MicOff />}</Button>}
+              <AudioMenu input />
+              <AudioMenu />
               <Button id="settings" size="icon-sm" variant="ghost" aria-label="Settings" onClick={() => openDialog('settings')}><Settings /></Button>
             </div>
           </SidebarFooter>

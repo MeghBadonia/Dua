@@ -71,3 +71,15 @@
   body { background: var(--background); color: var(--foreground); margin: 0; }
   button:not(:disabled) { cursor: pointer; }
 }
+
+/* themes and accents, chosen in Settings */
+html[data-theme='black'] { --background: oklch(0.11 0 0); --card: oklch(0.16 0 0); --popover: oklch(0.16 0 0); --sidebar: oklch(0 0 0); --secondary: oklch(0.21 0 0); --muted: oklch(0.21 0 0); --accent: oklch(0.25 0 0); --sidebar-accent: oklch(0.2 0 0); }
+html[data-theme='light'] {
+  --background: oklch(1 0 0); --foreground: oklch(0.2 0.005 265); --card: oklch(0.99 0.001 265); --card-foreground: oklch(0.2 0.005 265); --popover: oklch(1 0 0); --popover-foreground: oklch(0.2 0.005 265);
+  --primary: oklch(0.25 0.006 265); --primary-foreground: oklch(0.98 0 0); --secondary: oklch(0.95 0.003 265); --secondary-foreground: oklch(0.2 0.005 265); --muted: oklch(0.955 0.003 265); --muted-foreground: oklch(0.5 0.01 265);
+  --accent: oklch(0.94 0.004 265); --accent-foreground: oklch(0.2 0.005 265); --border: oklch(0 0 0 / 10%); --input: oklch(0 0 0 / 15%); --sidebar: oklch(0.975 0.002 265); --sidebar-foreground: oklch(0.2 0.005 265); --sidebar-primary: oklch(0.25 0.006 265); --sidebar-primary-foreground: oklch(0.98 0 0); --sidebar-accent: oklch(0.93 0.004 265); --sidebar-accent-foreground: oklch(0.2 0.005 265); --sidebar-border: oklch(0 0 0 / 9%);
+}
+html[data-accent='blue'] { --primary: oklch(0.57 0.19 270); --primary-foreground: oklch(0.99 0 0); }
+html[data-accent='green'] { --primary: oklch(0.6 0.14 155); --primary-foreground: oklch(0.99 0 0); }
+html[data-accent='rose'] { --primary: oklch(0.6 0.2 10); --primary-foreground: oklch(0.99 0 0); }
+html[data-accent='violet'] { --primary: oklch(0.55 0.22 300); --primary-foreground: oklch(0.99 0 0); }

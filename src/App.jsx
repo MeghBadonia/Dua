@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Hash, Volume2, Pin, Users, Search, Plus, AtSign } from 'lucide-react';
+import { Hash, Volume2, Pin, Users, Search, Plus, AtSign, ShieldCheck } from 'lucide-react';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { SidebarProvider, SidebarInset, SidebarTrigger } from '@/components/ui/sidebar';
@@ -15,10 +15,13 @@ import AppSidebar from '@/views/AppSidebar';
 import Chat, { PinList } from '@/views/Chat';
 import Members from '@/views/Members';
 import Voice from '@/views/Voice';
+import Friends from '@/views/Friends';
+import { openProfile, ProfileDialog } from '@/views/Profile';
 import { Dialogs, openDialog } from '@/views/Dialogs';
 
-function Speaker({ stream, muted }) {
+function Speaker({ stream, muted, volume }) {
   const ref = useRef(null);
+  useEffect(() => { ref.current.volume = Math.min(1, volume); if (ref.current.setSinkId) ref.current.setSinkId(S.devices.spk || '').catch(() => {}); });
   useEffect(() => {
     ref.current.srcObject = stream;
     ref.current.play().catch(() => document.addEventListener('click', () => ref.current?.play().catch(() => {}), { once: true }));
@@ -55,8 +58,10 @@ function Workspace() {
   const mobile = useIsMobile();
   const [members, setMembers] = useState(true), [sheet, setSheet] = useState(false), [search, setSearch] = useState(false), [pins, setPins] = useState(false);
   const { s, c } = S.view;
-  const dm = isDM(s);
-  const channel = s && !dm ? get(s, c) || list(s, 'channel').find((x) => x.d.kind === 'text') : null;
+  const dm = isDM(s), home = s === 'home', inServer = !!s && !dm && !home;
+  const badge = engine.pref('badge') ? engine.pings() : 0;
+  useEffect(() => { document.title = badge ? `(${badge}) Commons` : 'Commons'; }, [badge]);
+  const channel = inServer ? get(s, c) || list(s, 'channel').find((x) => x.d.kind === 'text') : null;
   const channelId = dm ? (dmPeer(s) ? 'dm' : undefined) : channel?.id;
   const voice = channel?.d.kind === 'voice';
   useEffect(() => {
@@ -64,7 +69,7 @@ function Workspace() {
     addEventListener('keydown', key);
     return () => removeEventListener('keydown', key);
   }, []);
-  const title = dm ? (dmPeer(s) ? person(dmPeer(s)).name : 'Direct messages') : channel?.d.name;
+  const title = home ? 'Friends' : dm ? (dmPeer(s) ? person(dmPeer(s)).name : 'Direct messages') : channel?.d.name;
   return (
     <SidebarProvider style={{ '--sidebar-width': '19.5rem' }} className="h-dvh min-h-0">
       <AppSidebar channel={channelId} />
@@ -72,13 +77,14 @@ function Workspace() {
         <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3">
           <SidebarTrigger />
           <Separator orientation="vertical" className="!h-5" />
-          {dm ? <AtSign className="size-4 text-muted-foreground" /> : voice ? <Volume2 className="size-4 text-muted-foreground" /> : <Hash className="size-4 text-muted-foreground" />}
+          {home ? <Users className="size-4 text-muted-foreground" /> : dm ? <AtSign className="size-4 text-muted-foreground" /> : voice ? <Volume2 className="size-4 text-muted-foreground" /> : <Hash className="size-4 text-muted-foreground" />}
           <strong id="title" className="truncate">{title || 'Commons'}</strong>
-          {s && !dm && <span id="online" className="shrink-0 text-xs text-muted-foreground">{engine.onlineCount(s) + 1} online</span>}
+          {dm && dmPeer(s) && <Button variant="ghost" size="icon-sm" aria-label="Verify identity" onClick={() => openProfile(dmPeer(s))}><ShieldCheck className={S.verified[dmPeer(s)] ? 'text-emerald-500' : 'text-muted-foreground'} /></Button>}
+          {inServer && <span id="online" className="shrink-0 text-xs text-muted-foreground">{engine.onlineCount(s) + 1} online</span>}
           <span className="flex-1" />
           <Button variant="ghost" size="icon-sm" aria-label="Search" onClick={() => setSearch(true)}><Search /></Button>
           {channelId && <Button variant="ghost" size="icon-sm" aria-label="Pinned messages" onClick={() => setPins(true)}><Pin /></Button>}
-          {s && !dm && <Button variant="ghost" size="icon-sm" aria-label="Members" onClick={() => (mobile ? setSheet(true) : setMembers(!members))}><Users /></Button>}
+          {inServer && <Button variant="ghost" size="icon-sm" aria-label="Members" onClick={() => (mobile ? setSheet(true) : setMembers(!members))}><Users /></Button>}
         </header>
         <div className="flex min-h-0 flex-1">
           <div className="min-w-0 flex-1">
@@ -88,16 +94,17 @@ function Workspace() {
                 <p className="max-w-sm text-muted-foreground">Create a server for your people, or join one with an invite link. It lives on your devices.</p>
                 <Button id="start" onClick={() => openDialog('add')}><Plus />Create or join a server</Button>
               </div>
-            ) : voice ? <Voice s={s} c={channel.id} /> : channelId ? <Chat key={s + channelId} s={s} c={channelId} /> : dm ? <p className="p-6 text-muted-foreground">Pick a member in a server to start a direct message.</p> : <p className="p-6 text-muted-foreground">Waiting for another member to come online and share this server’s channels…</p>}
+            ) : home ? <Friends /> : voice ? <Voice s={s} c={channel.id} /> : channelId ? <Chat key={s + channelId} s={s} c={channelId} /> : dm ? <p className="p-6 text-muted-foreground">Pick a member in a server to start a direct message.</p> : <p className="p-6 text-muted-foreground">Waiting for another member to come online and share this server’s channels…</p>}
           </div>
-          {s && !dm && members && !mobile && <aside className="w-60 shrink-0 overflow-auto border-l bg-sidebar p-2"><Members s={s} /></aside>}
+          {inServer && members && !mobile && <aside className="w-60 shrink-0 overflow-auto border-l bg-sidebar p-2"><Members s={s} /></aside>}
         </div>
       </SidebarInset>
-      <Sheet open={sheet} onOpenChange={setSheet}><SheetContent className="w-72"><SheetHeader><SheetTitle>Members</SheetTitle></SheetHeader><div className="overflow-auto px-2">{s && !dm && <Members s={s} />}</div></SheetContent></Sheet>
+      <Sheet open={sheet} onOpenChange={setSheet}><SheetContent className="w-72"><SheetHeader><SheetTitle>Members</SheetTitle></SheetHeader><div className="overflow-auto px-2">{inServer && <Members s={s} />}</div></SheetContent></Sheet>
       <Sheet open={pins} onOpenChange={setPins}><SheetContent><SheetHeader><SheetTitle>Pinned messages</SheetTitle></SheetHeader>{channelId && <PinList s={s} c={channelId} />}</SheetContent></Sheet>
       <SearchPalette open={search} onOpenChange={setSearch} />
-      {engine.remoteAudio().map((a) => <Speaker key={a.key} stream={a.stream} muted={S.voice?.deaf} />)}
+      {engine.remoteAudio().map((a) => <Speaker key={a.key} stream={a.stream} muted={S.voice?.deaf} volume={a.volume} />)}
       <Dialogs />
+      <ProfileDialog />
     </SidebarProvider>
   );
 }

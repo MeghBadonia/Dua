@@ -7,7 +7,8 @@ import { signRecord, authentic, shaped, allowed, dmAllowed, ORDER } from './reco
 
 const APP_ID = 'commons-p2p-v1';
 export const MAXFILE = 25 * 1024 * 1024;
-export const S = { me: '', account: '', profile: {}, servers: [], view: { s: '', c: '' }, voice: null, typing: {}, read: {}, filesRev: 0, devices: {} };
+export const S = { me: '', account: '', profile: {}, servers: [], view: { s: '', c: '' }, voice: null, typing: {}, read: {}, filesRev: 0, devices: {}, pre: { mic: true, deaf: false }, prefs: {}, blocked: [], verified: {}, volumes: {} };
+export const DEFAULTS = { theme: 'graphite', accent: 'neutral', compact: false, media: true, reactions: true, spoilers: false, emoticons: true, sendButton: true, desktop: true, soundMessage: true, soundVoice: true, mute: false, badge: true, friendsOnly: false, streamer: false, echo: true, noise: true, gain: true, outputVolume: 100, mutedServers: [] };
 const R = new Map(); // "space|id" -> record
 const rooms = new Map(); // server id -> { room, msg, file, peers: Map(userId -> {peerIds:Set, voice, status}) }
 const remote = new Map(); // peerId -> { user, mic, cam, screen: MediaStream }
@@ -50,7 +51,7 @@ export const presence = (user, s) => {
   return 'offline';
 };
 export const onlineCount = (s) => rooms.get(s)?.peers.size || 0;
-export const dms = () => [...new Set([...R.values()].filter((r) => isDM(r.s) && !r.del).map((r) => r.s).concat(isDM(S.view.s) ? [S.view.s] : []))].filter((s) => s.split(':').includes(S.me));
+export const dms = () => [...new Set([...R.values()].filter((r) => isDM(r.s) && r.type === 'msg' && !r.del).map((r) => r.s).concat(isDM(S.view.s) ? [S.view.s] : []))].filter((s) => s.split(':').includes(S.me));
 export const unread = (s, c) => list(s, 'msg').filter((m) => (isDM(s) || m.d.c === c) && m.by !== S.me && m.d.t > (S.read[s + '|' + c] || 0));
 export const mentions = (m) => !!m.d.text && m.d.text.toLowerCase().includes('@' + (S.profile.name || S.account).toLowerCase());
 export function markRead(s, c) {
@@ -59,6 +60,38 @@ export function markRead(s, c) {
   S.read = { ...S.read, [s + '|' + c]: last };
   vault.metaSet('read', S.read); bump();
 }
+
+/* ---- preferences, safety and friends ---- */
+export const pref = (k) => S.prefs[k] ?? DEFAULTS[k];
+export function applyTheme() {
+  const root = document.documentElement;
+  const theme = pref('theme') === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'graphite') : pref('theme');
+  root.dataset.theme = theme; root.dataset.accent = pref('accent');
+  root.classList.toggle('dark', theme !== 'light');
+}
+matchMedia('(prefers-color-scheme: light)').addEventListener('change', applyTheme);
+export function setPrefs(patch) { S.prefs = { ...S.prefs, ...patch }; applyTheme(); bump(); return vault.metaSet('prefs', S.prefs); }
+export const isBlocked = (user) => S.blocked.includes(user);
+export function toggleBlock(user) { S.blocked = isBlocked(user) ? S.blocked.filter((u) => u !== user) : [...S.blocked, user]; bump(); return vault.metaSet('blocked', S.blocked); }
+export function toggleVerified(user) { S.verified = { ...S.verified, [user]: !S.verified[user] }; bump(); return vault.metaSet('verified', S.verified); }
+export async function safetyCode(other) {
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('commons-safety:' + [S.me, other].sort().join(':'))));
+  return Array.from({ length: 6 }, (_, i) => String(((bytes[i * 4] << 16) | (bytes[i * 4 + 1] << 8) | bytes[i * 4 + 2]) % 100000).padStart(5, '0')).join(' ');
+}
+export const everyone = () => [...new Set(S.servers.flatMap((x) => members(x.s)))].filter((u) => u !== S.me);
+export function friendState(user) {
+  const mine = R.get(dmId(user) + '|f.' + S.me), theirs = R.get(dmId(user) + '|f.' + user);
+  const on = (r) => r && !r.del, newerNo = (no, yes) => no?.del && no.u > yes.u;
+  if (on(mine) && on(theirs)) return 'friend';
+  if (on(theirs) && !newerNo(mine, theirs)) return 'incoming';
+  if (on(mine) && !newerNo(theirs, mine)) return 'outgoing';
+  return 'none';
+}
+export const setFriend = (user, yes) => put(dmId(user), 'friend', { t: Date.now() }, 'f.' + S.me, !yes);
+export const friendsAndRequests = () => everyone().concat([...R.values()].filter((r) => r.type === 'friend').map((r) => r.by)).filter((u, i, a) => u !== S.me && a.indexOf(u) === i && !isBlocked(u)).map((user) => ({ user, state: friendState(user) })).filter((x) => x.state !== 'none');
+export const activeVoice = () => S.servers.flatMap((x) => list(x.s, 'channel').filter((c) => c.d.kind === 'voice').flatMap((c) => voiceMembers(x.s, c.id).filter((p) => p.user !== S.me).map((p) => ({ user: p.user, s: x.s, c: c.id }))));
+export const pings = () => (S.account ? [...S.servers.map((x) => x.s), ...dms()].reduce((n, s) => n + (isDM(s) ? unread(s, 'dm').length : pref('mutedServers').includes(s) ? 0 : list(s, 'channel').reduce((m, c) => m + unread(s, c.id).filter(mentions).length, 0)), 0) : 0);
+export function markServerRead(s) { const read = { ...S.read }; for (const c of list(s, 'channel')) read[s + '|' + c.id] = Date.now(); S.read = read; vault.metaSet('read', read); bump(); }
 
 /* ---- writing and merging records ---- */
 const context = (s) => ({ owner: serverOf(s)?.o, rank: (u) => rank(s, u), bannedAt: (u) => get(s, 'ban.' + u)?.u });
@@ -110,7 +143,7 @@ function broadcast(s, data) {
 }
 const spacesWith = (sid, user) => [sid, dmId(user)];
 const haveList = (sid, user) => [...R.values()].filter((r) => spacesWith(sid, user).includes(r.s)).map((r) => [r.s, r.id, r.u]);
-const hello = () => ({ t: 'hello', status: S.profile.presence || 'online' });
+const hello = () => ({ t: 'hello', status: S.profile.presence === 'invisible' ? 'offline' : S.profile.presence || 'online' });
 const voiceState = () => ({ t: 'voice', v: S.voice && { s: S.voice.s, c: S.voice.c, mic: S.voice.mic && !S.voice.deaf, cam: !!S.voice.camStream, screen: !!S.voice.screenStream, deaf: S.voice.deaf, hand: S.voice.hand } });
 
 async function join(server) {
@@ -147,7 +180,7 @@ async function join(server) {
   msg.onMessage(async (data, { peerId, userId }) => {
     if (isBanned(userId) || !data || typeof data !== 'object') return;
     const p = r.peers.get(userId);
-    if (data.t === 'hello' && p) { p.status = ['online', 'idle', 'dnd'].includes(data.status) ? data.status : 'online'; bump(); }
+    if (data.t === 'hello' && p) { p.status = ['online', 'idle', 'dnd', 'offline'].includes(data.status) ? data.status : 'online'; bump(); }
     else if (data.t === 'have') {
       const theirs = new Map((data.items || []).map(([sp, id, u]) => [sp + '|' + id, u]));
       const missing = [...R.values()].filter((x) => spacesWith(s, userId).includes(x.s) && !(theirs.get(x.s + '|' + x.id) >= x.u)).sort((a, b) => ORDER.indexOf(a.type) - ORDER.indexOf(b.type));
@@ -155,15 +188,16 @@ async function join(server) {
     } else if (data.t === 'batch' || data.t === 'rec') {
       for (const rec of data.recs || [data.rec]) {
         if (!spacesWith(s, userId).includes(rec?.s)) continue; // a peer may only write to spaces we share
+        if (isDM(rec.s) && rec.by !== S.me && (isBlocked(userId) || (pref('friendsOnly') && rec.type !== 'friend' && friendState(userId) !== 'friend'))) continue;
         if ((await merge(rec)) && data.t === 'rec' && rec.type === 'msg') notify(rec);
       }
-    } else if (data.t === 'typing' && spacesWith(s, userId).includes(data.s)) {
+    } else if (data.t === 'typing' && !isBlocked(userId) && spacesWith(s, userId).includes(data.s)) {
       const key = data.s + '|' + data.c;
       S.typing[key] = { ...S.typing[key], [userId]: Date.now() }; bump(); setTimeout(bump, 3200);
     } else if (data.t === 'voice' && p) {
       const before = p.voice;
       p.voice = data.v && data.v.s === s ? data.v : null;
-      if (S.voice?.s === s && p.voice?.c === S.voice.c && before?.c !== S.voice.c) blip(660);
+      if (S.voice?.s === s && p.voice?.c === S.voice.c && before?.c !== S.voice.c) pref('soundVoice') && blip(660);
       syncMedia(); bump();
     } else if (data.t === 'want') sendFile(s, peerId, userId, String(data.id));
   });
@@ -175,15 +209,16 @@ async function join(server) {
   });
 }
 function notify(m) {
-  if (m.by === S.me || Date.now() - m.d.t > 60000 || S.profile.presence === 'dnd') return;
+  if (m.by === S.me || Date.now() - m.d.t > 60000 || S.profile.presence === 'dnd' || pref('streamer') || isBlocked(m.by) || pref('mutedServers').includes(m.s)) return;
   const here = S.view.s === m.s && (isDM(m.s) || S.view.c === m.d.c) && !document.hidden;
   if (here || !(isDM(m.s) || mentions(m))) return;
   const title = `${person(m.by, m.s).name}: ${(m.d.text || m.d.file?.name || '').slice(0, 80)}`;
-  toast(title); blip(880);
-  if (document.hidden && window.Notification?.permission === 'granted') { try { new Notification('Commons', { body: title }); } catch { /* unsupported */ } }
+  toast(title); if (pref('soundMessage')) blip(880);
+  if (pref('desktop') && document.hidden && window.Notification?.permission === 'granted') { try { new Notification('Commons', { body: title }); } catch { /* unsupported */ } }
 }
 let actx;
-function blip(f) {
+export function blip(f) {
+  if (pref('mute') || pref('streamer')) return;
   actx ||= new AudioContext(); actx.resume();
   const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime;
   o.frequency.value = f; g.gain.setValueAtTime(0.08, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
@@ -198,7 +233,7 @@ function updateServer(s, patch) {
   const x = serverOf(s);
   if (x && Object.entries(patch).some(([k, v]) => x[k] !== v)) { S.servers = S.servers.map((y) => (y.s === s ? { ...y, ...patch } : y)); saveServers(); bump(); }
 }
-const memberData = () => ({ name: S.profile.name || S.account, about: S.profile.about || '', avatar: S.profile.avatar || '' });
+const memberData = () => ({ name: S.profile.name || S.account, about: S.profile.about || '', avatar: S.profile.avatar || '', pronouns: S.profile.pronouns || '', note: S.profile.note || '', banner: S.profile.banner || '' });
 export async function createServer(name) {
   const server = { s: vault.uid(12), k: vault.uid(24), o: S.me, n: name };
   S.servers = [...S.servers, server]; await saveServers(); await join(server);
@@ -249,7 +284,8 @@ export async function saveProfile(patch) {
 }
 export async function start(id, account) {
   identity = id;
-  Object.assign(S, { me: id.userId, account, profile: (await vault.metaGet('profile')) || { name: account }, servers: (await vault.metaGet('servers')) || [], read: (await vault.metaGet('read')) || {}, devices: (await vault.metaGet('devices')) || {} });
+  Object.assign(S, { me: id.userId, account, profile: (await vault.metaGet('profile')) || { name: account }, servers: (await vault.metaGet('servers')) || [], read: (await vault.metaGet('read')) || {}, devices: (await vault.metaGet('devices')) || {}, prefs: (await vault.metaGet('prefs')) || {}, blocked: (await vault.metaGet('blocked')) || [], verified: (await vault.metaGet('verified')) || {} });
+  applyTheme();
   for (const r of await vault.allRecords()) R.set(r.s + '|' + r.id, r);
   await Promise.all(S.servers.map(join));
   S.view = { s: S.servers[0]?.s || '', c: 'c.general' };
@@ -304,15 +340,16 @@ function syncMedia() {
   }
 }
 const publishVoice = () => { for (const r of rooms.values()) r.msg.send(voiceState()); syncMedia(); bump(); };
-const audioOptions = () => ({ echoCancellation: true, noiseSuppression: true, ...(S.devices.mic && { deviceId: { ideal: S.devices.mic } }) });
+export const audioOptions = () => ({ echoCancellation: pref('echo'), noiseSuppression: pref('noise'), autoGainControl: pref('gain'), ...(S.devices.mic && { deviceId: { ideal: S.devices.mic } }) });
 export async function joinVoice(s, c) {
   if (S.voice?.s === s && S.voice.c === c) return;
   leaveVoice();
   let micStream = null;
   try { micStream = await navigator.mediaDevices.getUserMedia({ audio: audioOptions() }); }
   catch { toast('No microphone access: you joined as a listener'); }
-  S.voice = { s, c, micStream, mic: !!micStream, deaf: false, hand: false, camStream: null, screenStream: null };
-  publishVoice(); blip(520);
+  micStream?.getAudioTracks().forEach((t) => (t.enabled = S.pre.mic && !S.pre.deaf));
+  S.voice = { s, c, micStream, mic: !!micStream && S.pre.mic, deaf: S.pre.deaf, hand: false, camStream: null, screenStream: null };
+  publishVoice(); pref('soundVoice') && blip(520);
 }
 export function leaveVoice() {
   const v = S.voice;
@@ -323,10 +360,14 @@ export function leaveVoice() {
 }
 export function toggleVoice(key) {
   const v = S.voice;
-  if (!v) return;
+  if (!v) {
+    if (key === 'mic' || key === 'deaf') set({ pre: { ...S.pre, [key]: !S.pre[key] } });
+    return;
+  }
   if (key === 'mic') v.mic = !v.mic; else v[key] = !v[key];
   if (key === 'mic' && v.mic) v.deaf = false;
   v.micStream?.getAudioTracks().forEach((t) => (t.enabled = v.mic && !v.deaf));
+  if (key !== 'hand') { S.pre = { mic: v.mic, deaf: v.deaf }; pref('soundVoice') && blip((key === 'mic' ? v.mic : !v.deaf) ? 600 : 300); }
   publishVoice();
 }
 export async function toggleCamera() {
@@ -355,5 +396,5 @@ export function voiceMembers(s, c) {
   for (const [user, p] of rooms.get(s)?.peers || []) if (p.voice?.c === c) out.push({ user, ...p.voice, streams: [...p.peerIds].map((id) => remote.get(id)).find(Boolean) });
   return out;
 }
-export const remoteAudio = () => (S.voice ? [...remote.entries()].flatMap(([id, e]) => ['mic', 'screen'].filter((k) => e[k]?.getAudioTracks().length).map((k) => ({ key: id + k, stream: e[k] }))) : []);
+export const remoteAudio = () => (S.voice ? [...remote.entries()].flatMap(([id, e]) => ['mic', 'screen'].filter((k) => !isBlocked(e.user) && e[k]?.getAudioTracks().length).map((k) => ({ key: id + k, stream: e[k], volume: (pref('outputVolume') / 100) * ((S.volumes[e.user] ?? 100) / 100) }))) : []);
 export async function setDevices(patch) { S.devices = { ...S.devices, ...patch }; await vault.metaSet('devices', S.devices); bump(); }

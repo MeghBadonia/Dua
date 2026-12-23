@@ -78,6 +78,30 @@ export async function getFile(id) {
   return { ...head, blob: new Blob([await unseal(row.body)], { type: head.mime }) };
 }
 
+/* Re-encrypts everything in one transaction, so it either all changes or nothing does. */
+export async function changePassword(name, oldPassword, newPassword) {
+  const oldKey = await derive(oldPassword, await tx('meta', 'readonly', (s) => s.get('salt')));
+  const check = await tx('meta', 'readonly', (s) => s.get('identity'));
+  try { await crypto.subtle.decrypt({ name: 'AES-GCM', iv: check.iv }, oldKey, check.data); } catch { throw new Error('Current password is wrong'); }
+  const salt = crypto.getRandomValues(new Uint8Array(16)), nextKey = await derive(newPassword, salt);
+  const reseal = async (box) => { const iv = crypto.getRandomValues(new Uint8Array(12)); return { iv, data: await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, nextKey, await unseal(box)) }; };
+  const writes = [];
+  for (const store of ['meta', 'rec', 'files']) {
+    const [keys, vals] = [await tx(store, 'readonly', (s) => s.getAllKeys()), await tx(store, 'readonly', (s) => s.getAll())];
+    for (let i = 0; i < keys.length; i++) {
+      if (store === 'meta' && keys[i] === 'salt') continue;
+      writes.push([store, keys[i], store === 'files' ? { head: await reseal(vals[i].head), body: await reseal(vals[i].body) } : await reseal(vals[i])]);
+    }
+  }
+  await new Promise((ok, no) => {
+    const t = db.transaction(['meta', 'rec', 'files'], 'readwrite');
+    for (const [store, k, v] of writes) t.objectStore(store).put(v, k);
+    t.objectStore('meta').put(salt, 'salt');
+    t.oncomplete = ok; t.onerror = t.onabort = () => no(t.error);
+  });
+  key = nextKey;
+}
+
 /* Backups stay encrypted: the file is only useful with the account password. */
 const pack = (b) => ({ iv: b64(b.iv), data: b64(b.data) });
 const unpack = (b) => ({ iv: unb64(b.iv), data: unb64(b.data) });

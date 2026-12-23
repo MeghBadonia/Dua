@@ -1,8 +1,9 @@
 import { toast } from 'sonner';
-import { MessageSquare, Shield, ShieldCheck, Crown, UserX } from 'lucide-react';
+import { MessageSquare, UserRound, BadgeCheck, Shield, ShieldCheck, Crown, UserX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { S, members, person, presence, rank, put, open, dmId } from '@/lib/engine';
+import { S, members, person, presence, rank, put, open, dmId, pref } from '@/lib/engine';
+import { openProfile } from '@/views/Profile';
 import Person from '@/views/Person';
 import { confirmAction } from '@/views/Dialogs';
 
@@ -15,12 +16,15 @@ function Member({ user, s }) {
         <Button variant="ghost" data-member className="h-auto w-full justify-start gap-2 px-2 py-1.5">
           <Person user={user} s={s} status />
           <span className={presence(user, s) === 'offline' ? 'truncate opacity-50' : 'truncate'}>{p.name}</span>
+          {S.verified[user] && <BadgeCheck className="text-emerald-500" />}
           {them === 3 ? <Crown className="text-amber-400" /> : them === 2 ? <ShieldCheck className="text-sky-400" /> : them === 1 ? <Shield className="text-emerald-400" /> : null}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent className="w-56" side="left" align="start">
-        <DropdownMenuLabel>{p.name}<div className="text-xs font-normal text-muted-foreground">{p.about || 'No bio'}</div><div className="font-mono text-[10px] font-normal text-muted-foreground">{user}</div></DropdownMenuLabel>
-        {user !== S.me && <><DropdownMenuSeparator /><DropdownMenuItem onClick={() => open(dmId(user))}><MessageSquare />Message</DropdownMenuItem></>}
+        <DropdownMenuLabel>{p.name}<div className="text-xs font-normal text-muted-foreground">{p.note || p.about || 'No bio'}</div>{!pref('streamer') && <div className="font-mono text-[10px] font-normal text-muted-foreground">{user}</div>}</DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={() => openProfile(user, s)}><UserRound />View profile</DropdownMenuItem>
+        {user !== S.me && <><DropdownMenuItem onClick={() => open(dmId(user))}><MessageSquare />Message</DropdownMenuItem></>}
         {owner && user !== S.me && <>
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={() => role('admin')}><ShieldCheck />Make admin</DropdownMenuItem>

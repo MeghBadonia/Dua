@@ -7,21 +7,30 @@ import { Badge } from '@/components/ui/badge';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu';
 import { cn } from '@/lib/utils';
-import { S, get, list, put, rank, isDM, dmPeer, person, members, markRead, mentions, typing, typers, sendMessage, fileURL, safeMime } from '@/lib/engine';
+import { S, get, list, put, rank, isDM, dmPeer, person, members, markRead, mentions, typing, typers, sendMessage, fileURL, safeMime, pref, isBlocked } from '@/lib/engine';
+import { openProfile } from '@/views/Profile';
 import Person from '@/views/Person';
 import { confirmAction } from '@/views/Dialogs';
 
 const QUICK = ['👍', '❤️', '😂', '🎉', '👀', '🔥'];
 const EMOJI = '😀 😂 🙂 😉 😊 😍 😎 🤔 😐 🙄 😴 😢 😭 😡 🤯 🥳 👍 👎 👏 🙌 🙏 💪 👀 🔥 ✨ 🎉 ❤️ 💯 ✅ ❌ 🚀 🐛 ☕ 🍕'.split(' ');
 
+function Spoiler({ children }) {
+  const [shown, setShown] = useState(false);
+  return shown || pref('spoilers') ? <span className="rounded bg-muted px-1">{children}</span> : <button type="button" data-spoiler className="rounded bg-muted-foreground/60 px-1 text-transparent select-none" aria-label="Show spoiler" onClick={() => setShown(true)}>{children}</button>;
+}
+const SMILES = { ':)': '🙂', ':-)': '🙂', ':(': '🙁', ':D': '😄', ';)': '😉', ':P': '😛', '<3': '❤️', ':O': '😮' };
+const emojify = (t) => (pref('emoticons') && !t.includes('`') ? t.replace(/(^|\s)(:-\)|:\)|:\(|:D|;\)|:P|<3|:O)(?=\s|$)/g, (_, a, e) => a + SMILES[e]) : t);
+
 function rich(text) {
-  return text.split(/(```[\s\S]+?```|`[^`\n]+`|\*\*[^*]+\*\*|\*[^*\n]+\*|~~[^~]+~~|https?:\/\/\S+|@[\p{L}\p{N}_]+)/gu).filter(Boolean).map((t, i) => {
+  return text.split(/(```[\s\S]+?```|`[^`\n]+`|\*\*[^*]+\*\*|\*[^*\n]+\*|~~[^~]+~~|\|\|[^|]+\|\||https?:\/\/\S+|@[\p{L}\p{N}_]+)/gu).filter(Boolean).map((t, i) => {
     if (t.startsWith('```') && t.endsWith('```') && t.length > 6) return <pre key={i} className="my-1 overflow-x-auto rounded-md border bg-muted p-2 font-mono text-xs">{t.slice(3, -3).trim()}</pre>;
     if (/^`.+`$/.test(t)) return <code key={i} className="rounded bg-muted px-1 py-0.5 font-mono text-xs">{t.slice(1, -1)}</code>;
     if (/^\*\*.+\*\*$/.test(t)) return <b key={i}>{t.slice(2, -2)}</b>;
     if (/^\*.+\*$/.test(t)) return <i key={i}>{t.slice(1, -1)}</i>;
     if (/^~~.+~~$/.test(t)) return <s key={i}>{t.slice(2, -2)}</s>;
     if (/^https?:\/\//.test(t)) return <a key={i} className="text-sky-400 underline" href={t} target="_blank" rel="noopener noreferrer">{t}</a>;
+    if (/^\|\|.+\|\|$/.test(t)) return <Spoiler key={i}>{t.slice(2, -2)}</Spoiler>;
     if (t.startsWith('@')) return <span key={i} className="rounded bg-sky-500/20 px-0.5 text-sky-300">{t}</span>;
     return t;
   });
@@ -30,6 +39,7 @@ function rich(text) {
 function Attachment({ file, s }) {
   const [url, setUrl] = useState(null);
   useEffect(() => { let live = true; fileURL(file, s).then((u) => live && setUrl(u)); return () => { live = false; }; }, [file.id, S.filesRev]);
+  if (!pref('media')) return <Badge variant="outline">{file.name} (media hidden in settings)</Badge>;
   if (!url) return <Badge variant="outline">Waiting for a peer to send {file.name}</Badge>;
   const m = safeMime(file.mime);
   if (m.startsWith('image/')) return <a href={url} download={file.name}><img data-pic src={url} alt={file.name} className="max-h-72 max-w-full rounded-lg border sm:max-w-sm" /></a>;
@@ -56,14 +66,14 @@ function Message({ m, s, grouped, onReply, onEdit }) {
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
-        <div data-msg className={cn('group relative flex gap-3 px-4 py-0.5 hover:bg-muted/40', !grouped && 'mt-3', mentions(m) && 'border-l-2 border-amber-400 bg-amber-400/5')}>
-          {grouped ? <div className="w-8 shrink-0" /> : <Person user={m.by} s={s} />}
+        <div data-msg className={cn('group relative flex gap-3 px-4 py-0.5 hover:bg-muted/40', !grouped && (pref('compact') ? 'mt-1' : 'mt-3'), mentions(m) && 'border-l-2 border-amber-400 bg-amber-400/5')}>
+          {pref('compact') ? null : grouped ? <div className="w-8 shrink-0" /> : <button type="button" aria-label="View profile" className="h-8 shrink-0" onClick={() => openProfile(m.by, s)}><Person user={m.by} s={s} /></button>}
           <div className="min-w-0 flex-1 text-sm">
             {!grouped && <div className="flex items-baseline gap-2"><span className="font-semibold">{person(m.by, s).name}</span><span className="text-xs text-muted-foreground">{new Date(d.t).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</span></div>}
             {d.reply && <div className="truncate border-l-2 pl-2 text-xs text-muted-foreground">{quoted ? `${person(quoted.by, s).name}: ${quoted.d.text || quoted.d.file?.name}` : 'Original message removed'}</div>}
             {d.text && <div className="whitespace-pre-wrap break-words">{rich(d.text)}{d.edited && <span className="ml-1 text-[10px] text-muted-foreground">(edited)</span>}{pinned && <Pin className="ml-1 inline size-3 text-muted-foreground" />}</div>}
             {d.file && <div className="mt-1"><Attachment file={d.file} s={s} /></div>}
-            <div className="flex flex-wrap gap-1">{Object.entries(reactionsOf(s, m.id)).map(([e, who]) => <Button key={e} size="xs" variant={who.includes(S.me) ? 'secondary' : 'outline'} className="mt-1 rounded-full" title={who.map((u) => person(u, s).name).join(', ')} onClick={() => toggleReact(s, m.id, e)}>{e} {who.length}</Button>)}</div>
+            {pref('reactions') && <div className="flex flex-wrap gap-1">{Object.entries(reactionsOf(s, m.id)).map(([e, who]) => <Button key={e} size="xs" variant={who.includes(S.me) ? 'secondary' : 'outline'} className="mt-1 rounded-full" title={who.map((u) => person(u, s).name).join(', ')} onClick={() => toggleReact(s, m.id, e)}>{e} {who.length}</Button>)}</div>}
           </div>
           <div className="absolute -top-3 right-4 z-10 hidden rounded-md border bg-popover p-0.5 group-hover:flex group-focus-within:flex">
             {QUICK.slice(0, 3).map((e) => <Button key={e} variant="ghost" size="icon-xs" onClick={() => toggleReact(s, m.id, e)}>{e}</Button>)}
@@ -102,7 +112,7 @@ export default function Chat({ s, c }) {
   const key = s + '|' + c;
   const [text, setText] = useState(drafts.get(key) || ''), [reply, setReply] = useState(null), [editing, setEditing] = useState(null), [rec, setRec] = useState(null);
   const box = useRef(null), file = useRef(null), input = useRef(null), atEnd = useRef(true), lastTyping = useRef(0);
-  const msgs = list(s, 'msg').filter((m) => isDM(s) || m.d.c === c);
+  const msgs = list(s, 'msg').filter((m) => (isDM(s) || m.d.c === c) && !isBlocked(m.by));
   const change = (t) => { setText(t); drafts.set(key, t); };
   const stick = () => { if (atEnd.current && box.current) box.current.scrollTop = box.current.scrollHeight; };
   useEffect(() => { stick(); markRead(s, c); });
@@ -112,8 +122,8 @@ export default function Chat({ s, c }) {
   const submit = () => {
     const t = text.trim();
     if (!t) return;
-    if (editing) { const m = get(s, editing); if (m) put(s, 'msg', { ...m.d, text: t, edited: true }, editing); }
-    else sendMessage(s, c, t, { reply });
+    if (editing) { const m = get(s, editing); if (m) put(s, 'msg', { ...m.d, text: emojify(t), edited: true }, editing); }
+    else sendMessage(s, c, emojify(t), { reply });
     change(''); setReply(null); setEditing(null); atEnd.current = true;
   };
   const upload = (files) => [...files].forEach((f) => sendMessage(s, c, '', { file: f }));
@@ -149,7 +159,7 @@ export default function Chat({ s, c }) {
             <PopoverContent align="end" className="flex w-72 flex-wrap gap-0.5 p-2">{EMOJI.map((e) => <Button key={e} variant="ghost" size="icon-sm" onClick={() => change(text + e)}>{e}</Button>)}</PopoverContent>
           </Popover>
           <Button id="voice-msg" variant={rec ? 'destructive' : 'ghost'} size="icon-sm" aria-label="Voice message" onClick={voice}><Mic /></Button>
-          <Button size="icon-sm" aria-label="Send" onClick={submit}><Send /></Button>
+          {pref('sendButton') && <Button size="icon-sm" aria-label="Send" onClick={submit}><Send /></Button>}
           <input id="file" ref={file} type="file" multiple hidden onChange={(e) => { upload(e.target.files); e.target.value = ''; }} />
         </div>
         <div className="h-4 text-xs text-muted-foreground">{who.length > 0 && `${who.join(', ')} ${who.length > 1 ? 'are' : 'is'} typing…`}</div>

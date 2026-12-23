@@ -43,6 +43,6 @@ export function allowed(r, old, { owner, rank, bannedAt }) {
   }
 }
 /* direct messages: only the two people named in the space id */
-export const dmAllowed = (r) => r.s.split(':').slice(1).includes(r.by) && ['msg', 'react', 'pin'].includes(r.type)
-  && (r.type === 'pin' ? r.id.startsWith('p.') : r.id.startsWith((r.type === 'msg' ? 'm.' : 'x.') + r.by + '.'));
-export const ORDER = ['server', 'role', 'ban', 'member', 'channel', 'msg', 'pin', 'react'];
+export const dmAllowed = (r) => r.s.split(':').slice(1).includes(r.by) && ['msg', 'react', 'pin', 'friend'].includes(r.type)
+  && (r.type === 'friend' ? r.id === 'f.' + r.by : r.type === 'pin' ? r.id.startsWith('p.') : r.id.startsWith((r.type === 'msg' ? 'm.' : 'x.') + r.by + '.'));
+export const ORDER = ['server', 'role', 'ban', 'member', 'channel', 'msg', 'pin', 'react', 'friend'];

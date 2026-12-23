@@ -32,3 +32,11 @@ roles (owner, admin, moderator), bans, encrypted local storage and encrypted bac
 - If an admin is demoted, members joining later may not see channels that admin created.
 - Direct messages reach someone only while you share a server and are both online.
 - No password reset exists.
+
+## Friends, settings and safety
+- Friends page with requests, for people who share a server with you
+- Profiles with custom status, pronouns and banner colour; Online, Idle, Do not disturb and Invisible
+- Safety codes to verify who you are talking to, and local blocking
+- Themes, accent colours, compact mode, spoilers (`||text||`), streamer mode
+- Mic test, camera test, input and output device selection, password change
+
