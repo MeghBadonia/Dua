@@ -1,27 +1,34 @@
-# Duo: private peer-to-peer app for two
+# Commons: a decentralised Discord-style app
 
-Vite + React + Tailwind with shadcn-style components. No backend of your own.
+Vite + React (plain JavaScript) + Tailwind + official shadcn/ui components. No backend of your own.
 
 ## Run
     npm install
     npm run dev
 
-## Put it on GitHub Pages
-1. Make a new repository and push this folder to the `main` branch.
-2. Repository Settings → Pages → Source: **GitHub Actions**.
-3. The included workflow builds and publishes it. Open the link it shows.
+## Publish on GitHub Pages
+Push to `main`, then set Settings → Pages → Source to **GitHub Actions**.
+The workflow is in `.github/workflows/deploy.yml`.
 
-## Use
-1. Each of you opens the link and creates an account (name + password).
-2. Swap peer codes and paste each other's code.
-3. Keep the app open on both sides. It connects by itself.
+## Features
+Servers with invite links, text and voice/video channels, screen share, direct messages, replies,
+reactions, mentions, pins, search (Ctrl/Cmd+K), files up to 25 MB, voice messages, presence,
+roles (owner, admin, moderator), bans, encrypted local storage and encrypted backups.
 
-## Privacy
-- Chats, files and your private key are encrypted on the device (AES-GCM, key derived from your password).
-- Calls, messages and files go directly between you, encrypted by WebRTC.
-- The handshake is signed. Someone who does not hold your partner's key cannot connect as them.
-- The public PeerJS service sees your peer IDs, IP addresses and connection details, not your content.
-  Use **Copy/paste** to skip it.
-- STUN servers (Google, Cloudflare) see your IP address. Your partner can see it too.
-- Whoever controls the website's code controls the app. Host it from your own repository.
-- No password reset exists. Download an encrypted backup now and then.
+## How it works
+- Each server is a mesh: members connect directly to each other (WebRTC). Peers find each other
+  through public Nostr relays using Trystero.
+- Every message, channel, role and ban is signed by its author. Each peer checks permissions itself.
+- History is shared between members, so you can catch up from anyone who is online.
+
+## Limits
+- At least one other member must be online for you to join or catch up.
+- A mesh suits small groups: about 6 people on video, or a few dozen in text.
+- A ban stops honest members talking to that account. The banned person keeps old history, and with
+  the same invite could return under a new account. For a hard reset, make a new server.
+- Public relays and STUN servers see IP addresses and connection timing, not message content.
+  Server members can see each other's IP addresses.
+- Some networks block direct connections; add a TURN relay in Settings.
+- If an admin is demoted, members joining later may not see channels that admin created.
+- Direct messages reach someone only while you share a server and are both online.
+- No password reset exists.

@@ -1,136 +1,114 @@
 import { useEffect, useRef, useState } from 'react';
-import { Toaster, toast } from 'sonner';
-import { MessageCircle, Video, Heart, Gamepad2, Palette, Images, Settings, LogOut, Copy } from 'lucide-react';
+import { Hash, Volume2, Pin, Users, Search, Plus, AtSign } from 'lucide-react';
+import { Toaster } from '@/components/ui/sonner';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import { SidebarProvider, SidebarInset, SidebarTrigger } from '@/components/ui/sidebar';
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { Separator } from '@/components/ui/separator';
 import { Button } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
-import { Textarea } from '@/components/ui/input';
-import { cn } from '@/lib/utils';
-import * as vault from '@/lib/vault';
-import * as net from '@/lib/net';
-import * as media from '@/lib/media';
-import { S, set, useStore, loadRecords, nameOf, profile, put } from '@/lib/store';
-import Auth, { PartnerSetup } from '@/views/Auth';
-import Chat from '@/views/Chat';
-import Call from '@/views/Call';
-import Us from '@/views/Us';
-import Play from '@/views/Play';
-import Draw from '@/views/Draw';
-import Extra, { Memories } from '@/views/Settings';
+import { CommandDialog, CommandInput, CommandList, CommandEmpty, CommandGroup, CommandItem } from '@/components/ui/command';
+import { useIsMobile } from '@/hooks/use-mobile';
+import * as engine from '@/lib/engine';
+import { S, useStore, get, list, isDM, dmPeer, person, open } from '@/lib/engine';
+import Auth from '@/views/Auth';
+import AppSidebar from '@/views/AppSidebar';
+import Chat, { PinList } from '@/views/Chat';
+import Members from '@/views/Members';
+import Voice from '@/views/Voice';
+import { Dialogs, openDialog } from '@/views/Dialogs';
 
-const TABS = [['chat', 'Chat', MessageCircle], ['call', 'Call', Video], ['us', 'Us', Heart], ['play', 'Play', Gamepad2], ['draw', 'Draw', Palette], ['memories', 'Memories', Images], ['settings', 'Settings', Settings]];
-export const copy = async (text) => { try { await navigator.clipboard.writeText(text); toast('Copied'); } catch { toast('Select the text and copy it'); } };
-export function applyTheme(t = {}) {
-  document.documentElement.dataset.theme = t.name || '';
-  t.accent ? document.documentElement.style.setProperty('--primary', t.accent) : document.documentElement.style.removeProperty('--primary');
-}
-
-function Manual({ open, onOpenChange }) {
-  const [out, setOut] = useState(''), [inp, setInp] = useState('');
-  const first = open && net.isOfferer();
-  const apply = async () => {
-    try { const reply = await net.manualApply(inp); setInp(''); if (reply) setOut(reply); }
-    catch (e) { toast.error(e.message || 'That code does not work'); }
-  };
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="Connect by copy and paste">
-      <p className="text-sm text-muted-foreground">No signalling service. {first ? 'You go first: create a code, send it, then paste the reply.' : 'Your partner goes first: paste their code, press Apply, then send back the reply.'}</p>
-      {first && <Button onClick={async () => setOut(await net.manualOffer())}>Create my code</Button>}
-      <Textarea id="manout" readOnly value={out} placeholder="Your code to send" rows={3} />
-      <Button variant="outline" onClick={() => copy(out)}>Copy</Button>
-      <Textarea id="manin" value={inp} onChange={(e) => setInp(e.target.value)} placeholder="Paste your partner’s code" rows={3} />
-      <Button onClick={apply}>Apply</Button>
-    </Dialog>
-  );
-}
-
-function Mini({ onClick }) {
-  const ref = useRef(null);
-  useEffect(() => { ref.current.srcObject = net.remoteCam; ref.current.play().catch(() => {}); }, []);
-  return <video ref={ref} muted playsInline onClick={onClick} className="fixed bottom-20 right-3 z-30 w-44 rounded-lg border-2 border-primary bg-black" />;
-}
-
-function Main({ identity, onLogout }) {
-  const [tab, setTab] = useState('chat'), [manual, setManual] = useState(false);
-  const connected = net.ready(), their = profile(S.partner);
-  useEffect(() => { if (S.status === 'connected') setManual(false); });
-  return (
-    <div className="grid h-dvh grid-rows-[auto_1fr_auto] md:grid-cols-[5.5rem_1fr] md:grid-rows-[auto_1fr]">
-      <nav className="order-3 flex gap-1 overflow-x-auto border-t bg-card p-1 md:order-none md:row-span-2 md:flex-col md:border-r md:border-t-0 md:p-2">
-        {TABS.map(([id, label, Icon]) => (
-          <button key={id} id={'nav-' + id} onClick={() => setTab(id)} className={cn('flex min-w-14 flex-col items-center gap-1 rounded-lg px-1 py-2 text-[11px]', tab === id ? 'bg-primary text-primary-foreground' : 'hover:bg-muted')}><Icon className="size-5" />{label}</button>
-        ))}
-      </nav>
-      <header className="flex min-w-0 flex-wrap items-center gap-2 border-b px-3 py-2">
-        <span className={cn('size-2.5 rounded-full', connected ? 'bg-green-400' : 'bg-destructive')} />
-        <strong>{nameOf(S.partner)}</strong>
-        <span id="status" className="text-xs text-muted-foreground">{connected ? [their.presence || 'online', their.status].filter(Boolean).join(' · ') : S.status}</span>
-        <span className="flex-1" />
-        <span id="safety" title="Both of you should see the same emojis">{S.safety}</span>
-        {!connected && <Button size="sm" variant="outline" onClick={() => setManual(true)}>Copy/paste</Button>}
-        <Button size="sm" variant="secondary" onClick={() => media.sendFeel('💗')}>💗 Miss you</Button>
-        <Button size="sm" variant="ghost" title="Copy my peer code" onClick={() => copy(vault.pretty(identity.code))}><Copy /></Button>
-        <Button size="sm" variant="ghost" title="Log out and lock" onClick={onLogout}><LogOut /></Button>
-      </header>
-      <main className="relative min-h-0 min-w-0">
-        {tab === 'chat' && <Chat />}
-        {tab === 'call' && <Call />}
-        {tab === 'us' && <Us />}
-        {tab === 'play' && <Play />}
-        {tab === 'draw' && <Draw />}
-        {tab === 'memories' && <Memories />}
-        {tab === 'settings' && <Extra identity={identity} onLogout={onLogout} />}
-      </main>
-      {/* partner audio keeps playing while you browse other tabs */}
-      <Speaker stream={net.remoteCam} live={media.call.on && !!S.theirCall.on} />
-      <Speaker stream={net.remoteScreen} live={media.call.on && !!S.theirCall.screen} />
-      {media.call.on && S.theirCall.on && tab !== 'call' && <Mini onClick={() => setTab('call')} />}
-      <Manual open={manual} onOpenChange={setManual} />
-      <Dialog open={S.ring} onOpenChange={(o) => !o && set({ ring: false })} title={`${nameOf(S.partner)} is calling 📹`}>
-        <div className="flex gap-2">
-          <Button id="answer" onClick={() => { setTab('call'); media.join(); }}>Answer</Button>
-          <Button variant="outline" onClick={() => { set({ ring: false }); net.send({ t: 'declined' }); }}>Not now</Button>
-        </div>
-      </Dialog>
-    </div>
-  );
-}
-
-function Speaker({ stream, live }) {
+function Speaker({ stream, muted }) {
   const ref = useRef(null);
   useEffect(() => {
-    const a = ref.current;
-    a.srcObject = live ? stream : null;
-    if (live) a.play().catch(() => document.addEventListener('click', () => a.play().catch(() => {}), { once: true }));
-  }, [live]);
-  return <audio ref={ref} autoPlay />;
+    ref.current.srcObject = stream;
+    ref.current.play().catch(() => document.addEventListener('click', () => ref.current?.play().catch(() => {}), { once: true }));
+  }, [stream]);
+  return <audio ref={ref} autoPlay muted={muted} />;
+}
+
+function SearchPalette({ open: shown, onOpenChange }) {
+  const [q, setQ] = useState('');
+  const go = (s, c) => { open(s, c); onOpenChange(false); };
+  const spaces = [...S.servers.map((x) => x.s), ...engine.dms()];
+  const messages = shown && q.length > 1 ? spaces.flatMap((s) => list(s, 'msg')).filter((m) => (m.d.text || m.d.file?.name || '').toLowerCase().includes(q.toLowerCase())).slice(-20).reverse() : [];
+  return (
+    <CommandDialog open={shown} onOpenChange={onOpenChange}>
+      <CommandInput placeholder="Jump to a channel or search messages…" value={q} onValueChange={setQ} />
+      <CommandList>
+        <CommandEmpty>Nothing found.</CommandEmpty>
+        {S.servers.map((x) => (
+          <CommandGroup key={x.s} heading={x.n}>
+            {list(x.s, 'channel').map((c) => <CommandItem key={c.id} value={`${x.n} ${c.d.name} ${x.s}${c.id}`} onSelect={() => go(x.s, c.id)}>{c.d.kind === 'voice' ? <Volume2 /> : <Hash />}{c.d.name}</CommandItem>)}
+          </CommandGroup>
+        ))}
+        {messages.length > 0 && (
+          <CommandGroup heading="Messages">
+            {messages.map((m) => <CommandItem key={m.s + m.id} value={`${q} ${m.id}`} onSelect={() => go(m.s, m.d.c)}><span className="text-muted-foreground">{person(m.by, m.s).name}:</span><span className="truncate">{m.d.text || m.d.file?.name}</span></CommandItem>)}
+          </CommandGroup>
+        )}
+      </CommandList>
+    </CommandDialog>
+  );
+}
+
+function Workspace() {
+  const mobile = useIsMobile();
+  const [members, setMembers] = useState(true), [sheet, setSheet] = useState(false), [search, setSearch] = useState(false), [pins, setPins] = useState(false);
+  const { s, c } = S.view;
+  const dm = isDM(s);
+  const channel = s && !dm ? get(s, c) || list(s, 'channel').find((x) => x.d.kind === 'text') : null;
+  const channelId = dm ? (dmPeer(s) ? 'dm' : undefined) : channel?.id;
+  const voice = channel?.d.kind === 'voice';
+  useEffect(() => {
+    const key = (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'k') { e.preventDefault(); setSearch((v) => !v); } };
+    addEventListener('keydown', key);
+    return () => removeEventListener('keydown', key);
+  }, []);
+  const title = dm ? (dmPeer(s) ? person(dmPeer(s)).name : 'Direct messages') : channel?.d.name;
+  return (
+    <SidebarProvider style={{ '--sidebar-width': '19.5rem' }} className="h-dvh min-h-0">
+      <AppSidebar channel={channelId} />
+      <SidebarInset className="h-dvh min-w-0 overflow-hidden">
+        <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3">
+          <SidebarTrigger />
+          <Separator orientation="vertical" className="!h-5" />
+          {dm ? <AtSign className="size-4 text-muted-foreground" /> : voice ? <Volume2 className="size-4 text-muted-foreground" /> : <Hash className="size-4 text-muted-foreground" />}
+          <strong id="title" className="truncate">{title || 'Commons'}</strong>
+          {s && !dm && <span id="online" className="shrink-0 text-xs text-muted-foreground">{engine.onlineCount(s) + 1} online</span>}
+          <span className="flex-1" />
+          <Button variant="ghost" size="icon-sm" aria-label="Search" onClick={() => setSearch(true)}><Search /></Button>
+          {channelId && <Button variant="ghost" size="icon-sm" aria-label="Pinned messages" onClick={() => setPins(true)}><Pin /></Button>}
+          {s && !dm && <Button variant="ghost" size="icon-sm" aria-label="Members" onClick={() => (mobile ? setSheet(true) : setMembers(!members))}><Users /></Button>}
+        </header>
+        <div className="flex min-h-0 flex-1">
+          <div className="min-w-0 flex-1">
+            {!s ? (
+              <div className="flex h-full flex-col items-center justify-center gap-4 p-6 text-center">
+                <h1 className="text-2xl font-semibold">Welcome to Commons</h1>
+                <p className="max-w-sm text-muted-foreground">Create a server for your people, or join one with an invite link. It lives on your devices.</p>
+                <Button id="start" onClick={() => openDialog('add')}><Plus />Create or join a server</Button>
+              </div>
+            ) : voice ? <Voice s={s} c={channel.id} /> : channelId ? <Chat key={s + channelId} s={s} c={channelId} /> : dm ? <p className="p-6 text-muted-foreground">Pick a member in a server to start a direct message.</p> : <p className="p-6 text-muted-foreground">Waiting for another member to come online and share this server’s channels…</p>}
+          </div>
+          {s && !dm && members && !mobile && <aside className="w-60 shrink-0 overflow-auto border-l bg-sidebar p-2"><Members s={s} /></aside>}
+        </div>
+      </SidebarInset>
+      <Sheet open={sheet} onOpenChange={setSheet}><SheetContent className="w-72"><SheetHeader><SheetTitle>Members</SheetTitle></SheetHeader><div className="overflow-auto px-2">{s && !dm && <Members s={s} />}</div></SheetContent></Sheet>
+      <Sheet open={pins} onOpenChange={setPins}><SheetContent><SheetHeader><SheetTitle>Pinned messages</SheetTitle></SheetHeader>{channelId && <PinList s={s} c={channelId} />}</SheetContent></Sheet>
+      <SearchPalette open={search} onOpenChange={setSearch} />
+      {engine.remoteAudio().map((a) => <Speaker key={a.key} stream={a.stream} muted={S.voice?.deaf} />)}
+      <Dialogs />
+    </SidebarProvider>
+  );
 }
 
 export default function App() {
   useStore();
-  const [identity, setIdentity] = useState(null), [partner, setPartner] = useState(null);
-  const enter = async (id, account) => {
-    set({ me: id.code, account });
-    const saved = (await vault.metaGet('partner')) || '';
-    set({ partner: saved });
-    await loadRecords();
-    if (!profile(id.code).name) put('profile', { ...profile(id.code), name: account }, 'profile-' + id.code);
-    applyTheme(await vault.metaGet('theme'));
-    setIdentity(id); setPartner(saved);
-    if (saved) net.start(id, saved);
-  };
-  const connectTo = async (code) => {
-    await vault.metaSet('partner', code); set({ partner: code }); setPartner(code); net.start(identity, code);
-  };
-  const logout = () => {
-    media.leave(); net.send({ t: 'bye' }); net.stop(); media.clearFiles();
-    location.reload(); // drops the key and every decrypted item from memory
-  };
+  const [ready, setReady] = useState(false);
   return (
-    <>
-      <Toaster theme="dark" position="top-center" />
-      {!identity ? <Auth onDone={enter} />
-        : !partner ? <PartnerSetup identity={identity} onDone={connectTo} />
-        : <Main identity={identity} onLogout={logout} />}
-    </>
+    <TooltipProvider>
+      {ready ? <Workspace /> : <Auth onDone={async (identity, account) => { await engine.start(identity, account); setReady(true); }} />}
+      <Toaster position="top-center" />
+    </TooltipProvider>
   );
 }
