@@ -4,12 +4,12 @@ import { useSyncExternalStore } from 'react';
 import { toast } from 'sonner';
 import * as vault from './vault';
 import { BUILTIN, playBuiltin } from './sounds';
-import { signRecord, authentic, shaped, allowed, dmAllowed, ORDER } from './records';
+import { signRecord, authentic, shaped, allowed, dmAllowed, wellFormed, ORDER } from './records';
 
 const APP_ID = 'commons-p2p-v1';
-export const MAXFILE = 25 * 1024 * 1024;
+const MAXFILE = 25 * 1024 * 1024;
 export const S = { me: '', account: '', profile: {}, servers: [], view: { s: '', c: '' }, voice: null, typing: {}, read: {}, filesRev: 0, devices: {}, pre: { mic: true, deaf: false }, prefs: {}, blocked: [], verified: {}, volumes: {}, saved: [], notes: {}, accepted: {}, reminders: [] };
-export const DEFAULTS = { theme: 'graphite', accent: 'marigold', compact: false, media: true, reactions: true, spoilers: false, emoticons: true, sendButton: true, desktop: true, soundMessage: true, soundVoice: true, mute: false, badge: true, friendsOnly: false, streamer: false, echo: true, noise: true, gain: true, outputVolume: 100, mutedServers: [], mutedChannels: [], boardVolume: 60, entrance: '', serverThemes: true };
+const DEFAULTS = { theme: 'graphite', accent: 'marigold', compact: false, media: true, reactions: true, spoilers: false, emoticons: true, sendButton: true, desktop: true, soundMessage: true, soundVoice: true, mute: false, badge: true, friendsOnly: false, streamer: false, echo: true, noise: true, gain: true, outputVolume: 100, mutedServers: [], mutedChannels: [], boardVolume: 60, entrance: '', serverThemes: true };
 const R = new Map(); // "space|id" -> record
 const rooms = new Map(); // server id -> { room, msg, file, peers: Map(userId -> {peerIds:Set, voice, status}) }
 const remote = new Map(); // peerId -> { user, mic, cam, screen: MediaStream }
@@ -64,7 +64,7 @@ export function markRead(s, c) {
 
 /* ---- preferences, safety and friends ---- */
 export const pref = (k) => S.prefs[k] ?? DEFAULTS[k];
-export function applyTheme() {
+function applyTheme() {
   const root = document.documentElement;
   const theme = pref('theme') === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'graphite') : pref('theme');
   root.dataset.theme = theme; root.dataset.accent = pref('accent');
@@ -119,7 +119,7 @@ export async function saveLocal(key, value) { S[key] = value; bump(); await vaul
 
 /* soundboard: only a sound's id travels; everyone in the voice channel plays their own copy */
 export async function playSound(s, id) {
-  if (BUILTIN[id]) return playBuiltin(id, pref('mute') ? 0 : pref('boardVolume') / 100);
+  if (Object.hasOwn(BUILTIN, id)) return playBuiltin(id, pref('mute') ? 0 : pref('boardVolume') / 100);
   const sound = get(s, id);
   if (!sound || sound.type !== 'sound' || pref('mute')) return;
   const url = await fileURL(sound.d.file, s);
@@ -160,7 +160,7 @@ export function put(s, type, d, id, del = false) {
     store({ ...rec, author });
     if (type === 'server') updateServer(s, { n: d.name });
     broadcast(s, { t: 'rec', rec });
-    if (type === 'ban' && !del) rooms.get(s)?.peers.delete(d.user);
+    if (type === 'ban' && !del) cutOff(s, d.user);
     return rec;
   });
 }
@@ -175,11 +175,24 @@ function merge(rec) {
     store({ ...rec, author });
     if (rec.type === 'sound' && !rec.del && rec.d.file) fileURL(rec.d.file, rec.s); // fetch now so it plays on the first press
     if (rec.type === 'server' && !rec.del) updateServer(rec.s, { n: rec.d.name });
+    if (rec.type === 'ban' && !rec.del) cutOff(rec.s, rec.d.user);
     if (rec.type === 'ban' && !rec.del && rec.d.user === S.me) { toast.error(`You were removed from ${serverOf(rec.s)?.n}`); setTimeout(() => leaveServer(rec.s), 0); }
     return !old;
   });
 }
+// stop sending anything, including live audio and video, to a banned account
+function cutOff(s, user) {
+  const r = rooms.get(s), p = r?.peers.get(user);
+  if (!p) return;
+  for (const id of p.peerIds) {
+    for (const stream of sentStreams.get(id)?.keys() || []) r.room.removeStream(stream, { target: id });
+    sentStreams.delete(id); remote.delete(id); r.sent.delete(id);
+  }
+  r.peers.delete(user);
+}
 const wire = ({ author, ...rec }) => rec;
+// only the fields we expect, so a peer can't overwrite who they are
+const cleanVoice = (v, s) => (v && v.s === s && typeof v.c === 'string' ? { s, c: v.c, mic: !!v.mic, cam: !!v.cam, screen: !!v.screen, deaf: !!v.deaf, hand: !!v.hand } : null);
 
 /* ---- networking ---- */
 const peerIdsOf = (s, user) => [...(rooms.get(s)?.peers.get(user)?.peerIds || [])];
@@ -245,7 +258,7 @@ async function join(server) {
       S.typing[key] = { ...S.typing[key], [userId]: Date.now() }; bump(); setTimeout(bump, 3200);
     } else if (data.t === 'voice' && p) {
       const before = p.voice;
-      p.voice = data.v && data.v.s === s ? data.v : null;
+      p.voice = cleanVoice(data.v, s);
       if (S.voice?.s === s && p.voice?.c === S.voice.c && before?.c !== S.voice.c) pref('soundVoice') && blip(660);
       syncMedia(); bump();
     } else if (data.t === 'sound' && p && S.voice?.s === s && p.voice?.c === S.voice.c && data.c === S.voice.c) {
@@ -304,12 +317,12 @@ export async function createServer(name, template) {
   open(server.s, 'c.general');
 }
 const toUrlSafe = (s) => s.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-export function inviteCode(s) {
+function inviteCode(s) {
   const { k, o, n } = serverOf(s);
   return toUrlSafe(vault.b64(new TextEncoder().encode(JSON.stringify({ s, k, o, n }))));
 }
 export const inviteLink = (s) => `${location.origin}${location.pathname}#invite=${inviteCode(s)}`;
-export function parseInvite(text) {
+function parseInvite(text) {
   try {
     const code = text.trim().split('#invite=').pop().replace(/-/g, '+').replace(/_/g, '/');
     const d = JSON.parse(new TextDecoder().decode(vault.unb64(code)));
@@ -351,7 +364,7 @@ export async function start(id, account) {
   Object.assign(S, { me: id.userId, account, profile: (await vault.metaGet('profile')) || { name: account }, servers: (await vault.metaGet('servers')) || [], read: (await vault.metaGet('read')) || {}, devices: (await vault.metaGet('devices')) || {}, prefs: (await vault.metaGet('prefs')) || {}, blocked: (await vault.metaGet('blocked')) || [], verified: (await vault.metaGet('verified')) || {}, saved: (await vault.metaGet('saved')) || [], notes: (await vault.metaGet('notes')) || {}, accepted: (await vault.metaGet('accepted')) || {}, reminders: (await vault.metaGet('reminders')) || [] });
   setInterval(remind, 15000);
   applyTheme();
-  for (const r of await vault.allRecords()) R.set(r.s + '|' + r.id, r);
+  for (const r of await vault.allRecords()) if (wellFormed(r)) R.set(r.s + '|' + r.id, r);
   await Promise.all(S.servers.map(join));
   S.view = { s: S.servers[0]?.s || '', c: 'c.general' };
   bump();
@@ -439,7 +452,7 @@ export function toggleVoice(key) {
     if (key === 'mic' || key === 'deaf') set({ pre: { ...S.pre, [key]: !S.pre[key] } });
     return;
   }
-  if (key === 'mic') v.mic = !v.mic; else v[key] = !v[key];
+  v[key] = !v[key];
   if (key === 'mic' && v.mic) v.deaf = false;
   v.micStream?.getAudioTracks().forEach((t) => (t.enabled = v.mic && !v.deaf));
   if (key !== 'hand') { S.pre = { mic: v.mic, deaf: v.deaf }; pref('soundVoice') && blip((key === 'mic' ? v.mic : !v.deaf) ? 600 : 300); }

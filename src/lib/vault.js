@@ -4,7 +4,7 @@ import { createUserIdentity, exportUserIdentity, importUserIdentity } from 'trys
 const enc = new TextEncoder(), dec = new TextDecoder();
 export const b64 = (buf) => { const b = new Uint8Array(buf); let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(s); };
 export const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-export const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 export const sha = async (data) => hex(await crypto.subtle.digest('SHA-256', typeof data === 'string' ? enc.encode(data) : data));
 export const uid = (n = 10) => hex(crypto.getRandomValues(new Uint8Array(n)));
 
@@ -29,7 +29,11 @@ const openJSON = async (box) => JSON.parse(dec.decode(await unseal(box)));
 export const accounts = () => { try { return JSON.parse(localStorage.getItem('commons-accounts')) || []; } catch { return []; } };
 const remember = (list) => localStorage.setItem('commons-accounts', JSON.stringify(list));
 const dbName = (name) => 'commons-' + name.toLowerCase();
-const taken = (name) => accounts().some((a) => a.toLowerCase() === name.toLowerCase());
+// "session" is reserved: its database name is the one that keeps you signed in
+const taken = (name) => name.toLowerCase() === 'session' || accounts().some((a) => a.toLowerCase() === name.toLowerCase());
+let writable = Promise.resolve(); // held while the password changes, so nothing is saved with the old key
+const tabs = new BroadcastChannel('dua-tabs');
+tabs.onmessage = ({ data }) => data === db?.name && location.reload(); // another tab changed this account's key
 
 async function derive(password, salt) {
   const base = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
@@ -44,7 +48,7 @@ async function session(mode, fn) {
   });
 }
 const startSession = (name) => session('readwrite', (s) => s.put({ name, key }, 'current'));
-export const endSession = () => session('readwrite', (s) => s.delete('current'));
+const endSession = () => session('readwrite', (s) => s.delete('current'));
 export async function resume() {
   const saved = await session('readonly', (s) => s.get('current'));
   if (!saved || !accounts().includes(saved.name)) return null;
@@ -57,7 +61,7 @@ export async function resume() {
 }
 
 export async function createAccount(name, password) {
-  if (taken(name)) throw new Error('That account already exists on this device');
+  if (taken(name)) throw new Error('That name is not available on this device');
   db = await open(dbName(name));
   const salt = crypto.getRandomValues(new Uint8Array(16));
   key = await derive(password, salt);
@@ -85,16 +89,20 @@ export async function deleteAccount(name) {
   db.close(); remember(accounts().filter((a) => a !== name));
   return new Promise((ok) => { const r = indexedDB.deleteDatabase(dbName(name)); r.onsuccess = r.onerror = r.onblocked = ok; });
 }
-export async function metaSet(k, v) { const box = await sealJSON(v); await tx('meta', 'readwrite', (s) => s.put(box, k)); }
-export async function metaGet(k) { const box = await tx('meta', 'readonly', (s) => s.get(k)); return box ? openJSON(box) : undefined; }
-export async function saveRecord(k, rec) { const [slot, box] = [await sha(k), await sealJSON(rec)]; await tx('rec', 'readwrite', (s) => s.put(box, slot)); }
+export async function metaSet(k, v) { await writable; const box = await sealJSON(v); await tx('meta', 'readwrite', (s) => s.put(box, k)); }
+// a damaged entry is skipped rather than stopping the app from opening
+export async function metaGet(k) { const box = await tx('meta', 'readonly', (s) => s.get(k)); return box ? openJSON(box).catch(() => undefined) : undefined; }
+export async function saveRecord(k, rec) { await writable; const [slot, box] = [await sha(k), await sealJSON(rec)]; await tx('rec', 'readwrite', (s) => s.put(box, slot)); }
 export async function deleteRecord(k) { const slot = await sha(k); await tx('rec', 'readwrite', (s) => s.delete(slot)); }
-export async function allRecords() { return Promise.all((await tx('rec', 'readonly', (s) => s.getAll())).map(openJSON)); }
+export async function allRecords() {
+  const rows = await Promise.allSettled((await tx('rec', 'readonly', (s) => s.getAll())).map(openJSON));
+  return rows.filter((r) => r.status === 'fulfilled').map((r) => r.value);
+}
 export async function putFile({ id, name, mime, blob }) {
+  await writable;
   const [slot, body, head] = [await sha(id), await seal(await blob.arrayBuffer()), await sealJSON({ id, name, mime })];
   await tx('files', 'readwrite', (s) => s.put({ head, body }, slot));
 }
-export async function hasFile(id) { const slot = await sha(id); return (await tx('files', 'readonly', (s) => s.count(slot))) > 0; }
 export async function getFile(id) {
   const slot = await sha(id), row = await tx('files', 'readonly', (s) => s.get(slot));
   if (!row) return null;
@@ -109,22 +117,27 @@ export async function changePassword(name, oldPassword, newPassword) {
   try { await crypto.subtle.decrypt({ name: 'AES-GCM', iv: check.iv }, oldKey, check.data); } catch { throw new Error('Current password is wrong'); }
   const salt = crypto.getRandomValues(new Uint8Array(16)), nextKey = await derive(newPassword, salt);
   const reseal = async (box) => { const iv = crypto.getRandomValues(new Uint8Array(12)); return { iv, data: await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, nextKey, await unseal(box)) }; };
-  const writes = [];
-  for (const store of ['meta', 'rec', 'files']) {
-    const [keys, vals] = [await tx(store, 'readonly', (s) => s.getAllKeys()), await tx(store, 'readonly', (s) => s.getAll())];
-    for (let i = 0; i < keys.length; i++) {
-      if (store === 'meta' && keys[i] === 'salt') continue;
-      writes.push([store, keys[i], store === 'files' ? { head: await reseal(vals[i].head), body: await reseal(vals[i].body) } : await reseal(vals[i])]);
+  let release;
+  writable = new Promise((ok) => (release = ok));
+  try {
+    const writes = [];
+    for (const store of ['meta', 'rec', 'files']) {
+      const [keys, vals] = [await tx(store, 'readonly', (s) => s.getAllKeys()), await tx(store, 'readonly', (s) => s.getAll())];
+      for (let i = 0; i < keys.length; i++) {
+        if (store === 'meta' && keys[i] === 'salt') continue;
+        writes.push([store, keys[i], store === 'files' ? { head: await reseal(vals[i].head), body: await reseal(vals[i].body) } : await reseal(vals[i])]);
+      }
     }
-  }
-  await new Promise((ok, no) => {
-    const t = db.transaction(['meta', 'rec', 'files'], 'readwrite');
-    for (const [store, k, v] of writes) t.objectStore(store).put(v, k);
-    t.objectStore('meta').put(salt, 'salt');
-    t.oncomplete = ok; t.onerror = t.onabort = () => no(t.error);
-  });
-  key = nextKey;
-  await startSession(name);
+    await new Promise((ok, no) => {
+      const t = db.transaction(['meta', 'rec', 'files'], 'readwrite');
+      for (const [store, k, v] of writes) t.objectStore(store).put(v, k);
+      t.objectStore('meta').put(salt, 'salt');
+      t.oncomplete = ok; t.onerror = t.onabort = () => no(t.error);
+    });
+    key = nextKey;
+    await startSession(name);
+    tabs.postMessage(db.name);
+  } finally { release(); }
 }
 export async function logout() { await endSession(); location.reload(); }
 

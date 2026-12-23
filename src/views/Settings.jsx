@@ -3,7 +3,8 @@ import { toast } from 'sonner';
 import { User, IdCard, ShieldHalf, Bell, Mic, Palette, Radio, Database } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import Field from '@/views/Field';
+import { shrinkImage } from '@/lib/image';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
@@ -14,7 +15,6 @@ import { confirmAction } from '@/views/Dialogs';
 import FileButton from '@/views/FileButton';
 import SettingsDialog from '@/views/SettingsDialog';
 
-const Field = ({ label, children }) => <div className="space-y-1.5"><Label>{label}</Label>{children}</div>;
 const Heading = ({ children }) => <h3 className="border-t pt-4 text-base font-semibold first:border-0 first:pt-0">{children}</h3>;
 function Toggle({ k, label, help }) {
   return (
@@ -24,12 +24,6 @@ function Toggle({ k, label, help }) {
     </label>
   );
 }
-const shrink = (file) => new Promise((ok, no) => {
-  const i = new Image(), u = URL.createObjectURL(file);
-  i.onload = () => { const c = Object.assign(document.createElement('canvas'), { width: 96, height: 96 }), k = Math.max(96 / i.width, 96 / i.height); c.getContext('2d').drawImage(i, (96 - i.width * k) / 2, (96 - i.height * k) / 2, i.width * k, i.height * k); URL.revokeObjectURL(u); ok(c.toDataURL('image/jpeg', 0.8)); };
-  i.onerror = no; i.src = u;
-});
-
 function Account() {
   const [now, setNow] = useState(''), [next, setNext] = useState(''), [busy, setBusy] = useState(false);
   const change = async (e) => {
@@ -66,7 +60,7 @@ function Profile() {
       <Field label="Custom status"><Input id="note" maxLength={60} {...bind('note')} /></Field>
       <Field label="About me"><Textarea maxLength={200} {...bind('about')} /></Field>
       <Field label="Banner colour"><Input type="color" className="w-20" {...bind('banner')} /></Field>
-      <Field label="Photo"><FileButton id="up-avatar" accept="image/*" onChange={async (e) => { try { await saveProfile({ avatar: await shrink(e.target.files[0]) }); toast('Photo saved'); } catch { toast.error('Could not read that photo'); } }}>Upload photo</FileButton></Field>
+      <Field label="Photo"><FileButton id="up-avatar" accept="image/*" onChange={async (e) => { try { await saveProfile({ avatar: await shrinkImage(e.target.files[0], 96, 96, 'image/jpeg') }); toast('Photo saved'); } catch { toast.error('Could not read that photo'); } }}>Upload photo</FileButton></Field>
       <Button id="save-profile" onClick={() => saveProfile({ ...f, name: f.name.trim() || S.account }).then(() => toast('Saved'))}>Save profile</Button>
     </>
   );

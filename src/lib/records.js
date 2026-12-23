@@ -3,7 +3,7 @@ const enc = new TextEncoder();
 const ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 
 // same derivation Trystero uses for userId, so a record's author matches the connected peer
-export async function userIdOf(jwk) {
+async function userIdOf(jwk) {
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(`trystero:uid:v1:${jwk.x}.${jwk.y}`)));
   let n = digest.reduce((a, b) => (a << 8n) | BigInt(b), 0n) % 62n ** 22n, out = '';
   for (let i = 0; i < 22; i++) { out = ALPHABET[Number(n % 62n)] + out; n /= 62n; }
@@ -21,8 +21,33 @@ export async function authentic(r) {
     return crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, k, Uint8Array.from(atob(r.sig), (c) => c.charCodeAt(0)), body(r));
   } catch { return false; }
 }
-export const shaped = (r) => r && typeof r.s === 'string' && typeof r.id === 'string' && r.id.length < 200 && typeof r.by === 'string' && typeof r.del === 'boolean'
-  && Number.isFinite(r.u) && r.u < Date.now() + 300000 && r.d && typeof r.d === 'object' && JSON.stringify(r).length < (r.type === 'server' ? 400000 : 100000); // the server record carries its pictures
+/* A signature proves who wrote a record, not that it is safe to draw. Check the type of every field the app reads. */
+const str = (max) => (v) => typeof v === 'string' && v.length <= max;
+const num = Number.isFinite, bool = (v) => typeof v === 'boolean';
+const obj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const arr = (item, max) => (v) => Array.isArray(v) && v.length <= max && v.every(item);
+const colour = (v) => v === '' || /^#[0-9a-f]{6}$/i.test(v);
+const picture = (v) => v === '' || /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]*=*$/.test(v);
+const oneOf = (...list) => (v) => list.includes(v);
+const FIELDS = {
+  name: str(100), about: str(1000), tag: str(8), note: str(200), pronouns: str(40), topic: str(300), cat: str(60), text: str(20000), c: str(200),
+  reply: str(200), sticker: str(200), msg: str(200), event: str(200), user: str(40), rules: str(2000), welcomeText: str(300),
+  e: (v) => str(40)(v) && v !== '__proto__', emoji: str(16), color: str(20), accent: colour, banner: colour, avatar: picture, bannerImage: picture, wallpaper: picture,
+  icon: (v) => str(16)(v) || picture(v),
+  t: num, at: num, joined: num, slow: num, limit: num, maxMentions: num,
+  hoist: bool, readOnly: bool, welcome: bool, edited: bool,
+  kind: oneOf('text', 'voice'), role: oneOf('member', 'mod', 'admin'), tags: arr(str(100), 100), words: arr(str(200), 100),
+  perms: (v) => obj(v) && Object.values(v).every(bool),
+  file: (v) => obj(v) && /^[0-9a-f]{64}$/.test(v.id) && str(200)(v.name) && str(200)(v.mime),
+  poll: (v) => obj(v) && str(300)(v.q) && arr(str(200), 10)(v.options),
+};
+const REQUIRED = { role: ['user'], ban: ['user'], channel: ['name', 'kind'], member: ['name'], msg: ['c', 't'], crole: ['name'], emoji: ['name', 'file'], sticker: ['name', 'file'], sound: ['name', 'file'], event: ['name', 'at'], rsvp: ['event'], react: ['msg', 'e'], pin: ['msg'] };
+export const wellFormed = (r) => obj(r?.d) && typeof r.s === 'string' && typeof r.id === 'string' && typeof r.by === 'string'
+  && Object.entries(r.d).every(([k, v]) => !Object.hasOwn(FIELDS, k) || v === undefined || FIELDS[k](v))
+  && (REQUIRED[r.type] || []).every((k) => r.d[k] !== undefined)
+  && !(r.type === 'msg' && r.d.t > r.u + 300000); // a message can't be dated into the future
+export const shaped = (r) => wellFormed(r) && r.id.length < 200 && typeof r.del === 'boolean'
+  && Number.isFinite(r.u) && r.u < Date.now() + 300000 && JSON.stringify(r).length < (r.type === 'server' ? 400000 : 100000); // the server record carries its pictures
 
 /* rank: owner 3, admin 2, moderator 1, member 0 */
 const MEDIA = { emoji: 'e.', sticker: 'k.', sound: 'n.' };

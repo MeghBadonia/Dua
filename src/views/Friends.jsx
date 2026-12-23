@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
-import { S, person, presence, open, dmId, get, serverOf, friendsAndRequests, friendState, setFriend, everyone, activeVoice } from '@/lib/engine';
+import { person, presence, open, dmId, get, serverOf, friendsAndRequests, friendState, setFriend, everyone, activeVoice } from '@/lib/engine';
 import Person from '@/views/Person';
 import { openProfile } from '@/views/Profile';
 

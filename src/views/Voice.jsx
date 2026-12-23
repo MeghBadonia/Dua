@@ -23,7 +23,7 @@ function Tile({ user, s, stream, screen, state }) {
     </Card>
   );
 }
-export function VoiceControls() {
+function VoiceControls() {
   const v = S.voice;
   const Toggle = ({ id, label, on, off, icon: Icon, offIcon: Off = Icon, onClick }) => <Button id={id} size="icon" variant={off ? 'destructive' : on ? 'default' : 'secondary'} aria-label={label} title={label} onClick={onClick}>{off ? <Off /> : <Icon />}</Button>;
   return (

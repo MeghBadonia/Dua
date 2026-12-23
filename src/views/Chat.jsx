@@ -60,7 +60,7 @@ const dayName = (t) => {
 };
 const clock = (t) => new Date(t).toLocaleTimeString([], { timeStyle: 'short' });
 const reactionsOf = (s, msg) => {
-  const out = {};
+  const out = Object.create(null);
   for (const r of list(s, 'react')) if (r.d.msg === msg && !String(r.d.e).startsWith('poll:')) (out[r.d.e] ||= []).push(r.by);
   return out;
 };

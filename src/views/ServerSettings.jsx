@@ -3,9 +3,10 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import Field from '@/views/Field';
+import { shrinkImage } from '@/lib/image';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Trash2, LayoutDashboard, Smile, Sticker, Volume2, Tags, Users, ShieldCheck, History, Ban } from 'lucide-react';
 import * as vault from '@/lib/vault';
 import { S, get, list, put, rank, person, members, cfg, saveServer, saveNick, setRole, customRoles, rolesOf, hexColor, can, addMedia, expressions, playSound, createServer, serverOf } from '@/lib/engine';
@@ -14,22 +15,15 @@ import { MediaImage } from '@/views/Extras';
 import FileButton from '@/views/FileButton';
 import SettingsDialog from '@/views/SettingsDialog';
 
-const Field = ({ label, children }) => <div className="space-y-1.5"><Label>{label}</Label>{children}</div>;
 const Row = ({ label, help, checked, onChange, id }) => (
   <label className="flex items-center justify-between gap-4 text-sm">
     <span><span className="block">{label}</span>{help && <span className="block text-xs text-muted-foreground">{help}</span>}</span>
     <Switch id={id} checked={checked} onCheckedChange={onChange} />
   </label>
 );
-// lowers the quality until the picture is small enough to sync inside a record
-const picture = (file, w, h, type = 'image/webp', max = 90000) => new Promise((ok, no) => {
-  const i = new Image(), u = URL.createObjectURL(file);
-  i.onload = () => { const k = Math.max(w / i.width, h / i.height), c = Object.assign(document.createElement('canvas'), { width: w, height: h }); c.getContext('2d').drawImage(i, (w - i.width * k) / 2, (h - i.height * k) / 2, i.width * k, i.height * k); URL.revokeObjectURL(u); let q = 0.85, out = c.toDataURL(type, q); while (out.length > max && q > 0.1) out = c.toDataURL(type, (q -= 0.1)); ok(out); };
-  i.onerror = no; i.src = u;
-});
 const toBlob = async (file, size) => {
   if (file.type === 'image/gif' && file.size <= 512000) return file; // keep the animation
-  const url = await picture(file, size, size);
+  const url = await shrinkImage(file, size, size);
   return new Blob([vault.unb64(url.split(',')[1])], { type: url.slice(5, url.indexOf(';')) });
 };
 
@@ -38,7 +32,7 @@ function Overview({ s }) {
   const [f, setF] = useState({ name: c.name || serverOf(s).n, about: c.about || '', tag: c.tag || '', accent: c.accent || '#eba937', banner: c.banner || '#3f3f46' });
   const [nick, setNick] = useState(serverOf(s).nick || '');
   const bind = (k) => ({ value: f[k], disabled: !owner, onChange: (e) => setF({ ...f, [k]: e.target.value }) });
-  const image = (key, w, h) => async (e) => { try { await saveServer(s, { [key]: await picture(e.target.files[0], w, h, 'image/jpeg', key === 'wallpaper' ? 150000 : key === 'icon' ? 20000 : 90000) }); toast('Saved'); } catch { toast.error('Could not read that image'); } };
+  const image = (key, w, h) => async (e) => { try { await saveServer(s, { [key]: await shrinkImage(e.target.files[0], w, h, 'image/jpeg', key === 'wallpaper' ? 150000 : key === 'icon' ? 20000 : 90000) }); toast('Saved'); } catch { toast.error('Could not read that image'); } };
   const art = (v) => (v?.startsWith('data:image/') ? `url("${v}")` : undefined);
   const PICTURES = [['icon', 'Icon', 96, 96], ['bannerImage', 'Banner', 480, 160], ['wallpaper', 'Wallpaper', 800, 500]];
   return (

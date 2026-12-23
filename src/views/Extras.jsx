@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { Volume2, Sticker, BarChart3, CalendarDays, Bookmark, Trash2, Plus, X } from 'lucide-react';
+import { Volume2, Sticker, BarChart3, Bookmark, Trash2, Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';

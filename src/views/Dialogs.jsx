@@ -9,7 +9,7 @@ import { Events } from '@/views/Extras';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import Field from '@/views/Field';
 import { Textarea } from '@/components/ui/textarea';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import * as vault from '@/lib/vault';
@@ -20,7 +20,6 @@ let state = { kind: null }, confirmState = null, refresh = () => {};
 export const openDialog = (kind, s, extra) => { state = { kind, s, extra }; refresh(); };
 export const confirmAction = (title, text, run) => { confirmState = { title, text, run }; refresh(); };
 const close = () => openDialog(null);
-const Field = ({ label, children }) => <div className="space-y-1.5"><Label>{label}</Label>{children}</div>;
 
 function AddServer() {
   const [name, setName] = useState(''), [invite, setInvite] = useState(() => location.hash.startsWith('#invite=') ? location.href : ''), [busy, setBusy] = useState(false);

@@ -27,7 +27,7 @@ function Member({ user, s }) {
         <DropdownMenuLabel>{p.name}<div className="text-xs font-normal text-muted-foreground">{p.note || p.about || 'No bio'}</div>{!pref('streamer') && <div className="font-mono text-[10px] font-normal text-muted-foreground">{user}</div>}</DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => openProfile(user, s)}><UserRound />View profile</DropdownMenuItem>
-        {user !== S.me && <><DropdownMenuItem onClick={() => open(dmId(user))}><MessageSquare />Message</DropdownMenuItem></>}
+        {user !== S.me && <DropdownMenuItem onClick={() => open(dmId(user))}><MessageSquare />Message</DropdownMenuItem>}
         {owner && user !== S.me && <>
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={() => role('admin')}><ShieldCheck />Make admin</DropdownMenuItem>
