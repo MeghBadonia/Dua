@@ -6,6 +6,8 @@ import { Card } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 import { S, person, voiceMembers, type VoiceMember, joinVoice, leaveVoice, toggleVoice, toggleCamera, toggleScreen } from '@/lib/engine';
 import Person from '@/views/Person';
+import UserMenu from '@/views/UserMenu';
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { Soundboard } from '@/views/Extras';
 
 function Video({ stream, mirror }: { stream: MediaStream; mirror: boolean }) {
@@ -15,12 +17,16 @@ function Video({ stream, mirror }: { stream: MediaStream; mirror: boolean }) {
 }
 function Tile({ user, s, stream, screen, state }: { user: string; s: string; stream?: MediaStream | null; screen?: boolean; state: VoiceMember }) {
   const ref = useRef<HTMLDivElement>(null);
+  const full = () => ref.current?.requestFullscreen?.();
+  if (S.hiddenVideo[user]) stream = null;
   return (
-    <Card ref={ref} data-tile className="relative aspect-video items-center justify-center overflow-hidden bg-black/40 py-0">
+    <UserMenu user={user} s={s} extra={stream && <DropdownMenuItem onClick={full}><Maximize />Full screen</DropdownMenuItem>}>
+    <Card ref={ref} data-tile tabIndex={0} className="relative aspect-video cursor-pointer items-center justify-center overflow-hidden bg-black/40 py-0">
       {stream ? <Video stream={stream} mirror={user === S.me && !screen} /> : <Person user={user} s={s} className="!size-20" />}
       <Badge variant="secondary" className="absolute bottom-2 left-2 gap-1">{person(user, s).name}{screen ? '’s screen' : <>{!state.mic && <MicOff />}{state.deaf && <HeadphoneOff />}{state.hand && ' ✋'}</>}</Badge>
-      {stream && <Button variant="ghost" size="icon-xs" aria-label="Full screen" className="absolute right-2 top-2" onClick={() => ref.current?.requestFullscreen?.()}><Maximize /></Button>}
+      {stream && <Button variant="ghost" size="icon-xs" aria-label="Full screen" className="absolute right-2 top-2" onPointerDown={(e) => e.stopPropagation()} onClick={full}><Maximize /></Button>}
     </Card>
+    </UserMenu>
   );
 }
 interface ToggleProps { id: string; label: string; on?: boolean; off?: boolean; icon: LucideIcon; offIcon?: LucideIcon; onClick: () => void }

@@ -13,6 +13,7 @@ import { S, list, unread, mentions, isDM, dms, dmPeer, person, rank, put, open, 
 import { openProfile } from '@/views/Profile';
 import type { ChannelKind, Rec, ServerData, Status } from '@/lib/types';
 import Person from '@/views/Person';
+import UserMenu from '@/views/UserMenu';
 import { openDialog, confirmAction } from '@/views/Dialogs';
 
 function RailButton({ label, active, dot, children, ...props }: { label: string; active?: boolean; dot?: boolean; children: ReactNode; id?: string; onClick: () => void }) {
@@ -124,18 +125,32 @@ export default function AppSidebar({ channel }: { channel?: string }) {
                       <SidebarMenuItem key={c.id}>
                         <ContextMenu>
                         <ContextMenuTrigger asChild>
-                        <SidebarMenuButton data-channel={c.d.name} isActive={channel === c.id} className={cn(fresh.length && 'font-semibold text-foreground', muted && 'opacity-50')} onClick={() => { go(s, c.id); if (kind === 'voice') joinVoice(s, c.id); }}>
+                        <SidebarMenuButton data-channel={c.d.name} isActive={channel === c.id} className={cn(fresh.length && 'font-semibold text-foreground', muted && 'opacity-50')} onClick={(e) => {
+                          const here = S.voice?.s === s && S.voice.c === c.id;
+                          if (here && channel === c.id) { const box = e.currentTarget.getBoundingClientRect(); e.currentTarget.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: e.clientX || box.right, clientY: e.clientY || box.bottom })); return; }
+                          go(s, c.id); if (kind === 'voice' && !here) joinVoice(s, c.id);
+                        }}>
                           {c.d.icon ? <span className="w-4 text-center">{c.d.icon}</span> : kind === 'voice' ? <Volume2 /> : <Hash />}<span>{c.d.name}</span>
                         </SidebarMenuButton>
                         </ContextMenuTrigger>
                         <ContextMenuContent>
+                          {S.voice?.s === s && S.voice.c === c.id && <ContextMenuItem onClick={leaveVoice}><PhoneOff />Leave voice</ContextMenuItem>}
+                          {kind === 'voice' && <ContextMenuItem onClick={() => openDialog('invite', s)}><UserPlus />Invite people</ContextMenuItem>}
                           <ContextMenuItem onClick={() => toggleQuiet(c.id)}>{muted ? <Bell /> : <BellOff />}{muted ? 'Unmute channel' : 'Mute channel'}</ContextMenuItem>
                           {admin && <ContextMenuItem onClick={() => openDialog('editChannel', s, c.id)}><Pencil />Edit channel</ContextMenuItem>}
                           {admin && <ContextMenuItem variant="destructive" onClick={() => confirmAction(`Delete ${c.d.name}?`, 'The channel disappears for everyone.', () => put(s, 'channel', c.d, c.id, true))}><Trash2 />Delete channel</ContextMenuItem>}
                         </ContextMenuContent>
                         </ContextMenu>
                         {pings > 0 ? <SidebarMenuBadge className="bg-destructive text-white">{pings}</SidebarMenuBadge> : fresh.length > 0 ? <SidebarMenuBadge>{fresh.length}</SidebarMenuBadge> : null}
-                        {kind === 'voice' && <SidebarMenuSub>{voiceMembers(s, c.id).map((p) => <SidebarMenuSubItem key={p.user} className="flex items-center gap-2 py-0.5 text-xs"><Person user={p.user} s={s} className="!size-5" /><span className="truncate">{person(p.user, s).name}</span>{!p.mic && <MicOff className="size-3" />}</SidebarMenuSubItem>)}</SidebarMenuSub>}
+                        {kind === 'voice' && <SidebarMenuSub>{voiceMembers(s, c.id).map((p) => (
+                          <SidebarMenuSubItem key={p.user}>
+                            <UserMenu user={p.user} s={s}>
+                              <button type="button" data-voice-user className="flex w-full items-center gap-2 rounded-md px-1 py-1 text-left text-xs hover:bg-sidebar-accent">
+                                <Person user={p.user} s={s} className="!size-5" /><span className="truncate">{person(p.user, s).name}</span>{!p.mic && <MicOff className="size-3 shrink-0" />}{p.deaf && <HeadphoneOff className="size-3 shrink-0" />}
+                              </button>
+                            </UserMenu>
+                          </SidebarMenuSubItem>
+                        ))}</SidebarMenuSub>}
                       </SidebarMenuItem>
                     );
                   })}

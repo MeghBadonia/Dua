@@ -20,9 +20,9 @@ interface LocalState { saved: SavedRef[]; notes: Record<string, string>; accepte
 export interface State extends LocalState {
   me: string; account: string; profile: Profile; servers: Server[]; view: { s: string; c: string }; voice: Voice | null;
   typing: Record<string, Record<string, number>>; read: Record<string, number>; filesRev: number; devices: Devices;
-  pre: { mic: boolean; deaf: boolean }; prefs: Partial<Prefs>; blocked: string[]; verified: Record<string, boolean>; volumes: Record<string, number>;
+  pre: { mic: boolean; deaf: boolean }; prefs: Partial<Prefs>; blocked: string[]; verified: Record<string, boolean>; volumes: Record<string, number>; localMute: Record<string, boolean>; hiddenVideo: Record<string, boolean>;
 }
-export const S: State = { me: '', account: '', profile: {}, servers: [], view: { s: '', c: '' }, voice: null, typing: {}, read: {}, filesRev: 0, devices: {}, pre: { mic: true, deaf: false }, prefs: {}, blocked: [], verified: {}, volumes: {}, saved: [], notes: {}, accepted: {}, reminders: [] };
+export const S: State = { me: '', account: '', profile: {}, servers: [], view: { s: '', c: '' }, voice: null, typing: {}, read: {}, filesRev: 0, devices: {}, pre: { mic: true, deaf: false }, prefs: {}, blocked: [], verified: {}, volumes: {}, localMute: {}, hiddenVideo: {}, saved: [], notes: {}, accepted: {}, reminders: [] };
 const DEFAULTS: Prefs = { theme: 'graphite', accent: 'marigold', compact: false, media: true, reactions: true, spoilers: false, emoticons: true, sendButton: true, desktop: true, soundMessage: true, soundVoice: true, mute: false, badge: true, friendsOnly: false, streamer: false, echo: true, noise: true, gain: true, outputVolume: 100, mutedServers: [], mutedChannels: [], boardVolume: 60, entrance: '', serverThemes: true };
 
 /* what devices say to each other; everything arriving is treated as untrusted */
@@ -30,7 +30,7 @@ type Have = [space: string, id: string, updated: number];
 type Message =
   | { t: 'hello'; status: Presence } | { t: 'have'; items: Have[] } | { t: 'batch'; recs: AnyRec[] } | { t: 'rec'; rec: AnyRec }
   | { t: 'typing'; s: string; c: string } | { t: 'voice'; v: VoiceState | null } | { t: 'sound'; c: string; id: string }
-  | { t: 'move'; c: string | null } | { t: 'want'; id: string };
+  | { t: 'move'; c: string | null } | { t: 'hush' } | { t: 'want'; id: string };
 interface Peer { peerIds: Set<string>; voice?: VoiceState | null; status?: Presence; lastSound?: number }
 interface Mesh { room: Room; msg: MessageAction; file: MessageAction<ArrayBuffer>; peers: Map<string, Peer>; sent: Map<string, Set<string>> }
 type StreamKind = 'mic' | 'cam' | 'screen';
@@ -176,6 +176,10 @@ export function moderateVoice(s: string, user: string, channel: string | null) {
   const ids = peerIdsOf(s, user), mesh = rooms.get(s);
   if (mesh && ids.length) send(mesh, { t: 'move', c: channel }, ids);
 }
+export function muteTheirMic(s: string, user: string) {
+  const ids = peerIdsOf(s, user), mesh = rooms.get(s);
+  if (mesh && ids.length) send(mesh, { t: 'hush' }, ids);
+}
 
 /* ---- writing and merging records ---- */
 const context = (s: string): Context => ({ owner: serverOf(s)?.o, rank: (u) => rank(s, u), bannedAt: (u) => get(s, 'ban', 'ban.' + u)?.u, config: get(s, 'server', 'meta'), channel: (id) => get(s, 'channel', id) });
@@ -288,6 +292,8 @@ async function receive(s: string, r: Mesh, data: Incoming, peerId: string, userI
     if (!isBlocked(userId) && !S.voice.deaf && (rank(s, userId) >= 1 || cfg(s).perms?.sounds !== false) && now - (p.lastSound || 0) > 900) { p.lastSound = now; playSound(s, String(data.id)); }
   } else if (data.t === 'move' && S.voice?.s === s && rank(s, userId) >= 1 && rank(s, userId) > rank(s, S.me)) {
     if (typeof data.c === 'string' && get(s, 'channel', data.c)?.d.kind === 'voice') { joinVoice(s, data.c); toast('A moderator moved you'); } else { leaveVoice(); toast('A moderator disconnected you from voice'); }
+  } else if (data.t === 'hush' && S.voice?.s === s && S.voice.mic && rank(s, userId) >= 1 && rank(s, userId) > rank(s, S.me)) {
+    toggleVoice('mic'); toast('A moderator turned off your mic');
   } else if (data.t === 'want') await sendFile(s, peerId, userId, String(data.id));
 }
 
@@ -556,6 +562,6 @@ export function voiceMembers(s: string, c: string) {
 }
 export const remoteAudio = () => (S.voice ? [...remote.entries()].flatMap(([id, e]) => (['mic', 'screen'] as const).flatMap((k) => {
   const stream = e[k];
-  return !isBlocked(e.user) && stream?.getAudioTracks().length ? [{ key: id + k, stream, volume: (pref('outputVolume') / 100) * ((S.volumes[e.user] ?? 100) / 100) }] : [];
+  return !isBlocked(e.user) && !S.localMute[e.user] && stream?.getAudioTracks().length ? [{ key: id + k, stream, volume: (pref('outputVolume') / 100) * ((S.volumes[e.user] ?? 100) / 100) }] : [];
 })) : []);
 export async function setDevices(patch: Devices) { S.devices = { ...S.devices, ...patch }; await vault.metaSet('devices', S.devices); bump(); }

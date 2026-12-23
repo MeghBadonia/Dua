@@ -10,8 +10,9 @@ import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator,
 import { cn } from '@/lib/utils';
 import { S, get, list, put, rank, isDM, dmPeer, person, members, markRead, mentions, typing, typers, sendMessage, fileURL, safeMime, pref, isBlocked, cfg, can, findEmoji, expressions, automodded, saveLocal } from '@/lib/engine';
 import { MediaImage, StickerButton, PollButton } from '@/views/Extras';
-import { openProfile } from '@/views/Profile';
 import Person from '@/views/Person';
+import UserMenu from '@/views/UserMenu';
+import { composer } from '@/views/composer';
 import { confirmAction, openDialog } from '@/views/Dialogs';
 
 const QUICK = ['👍', '❤️', '😂', '🎉', '👀', '🔥'];
@@ -114,9 +115,9 @@ function Message({ m, s, grouped, onReply, onEdit }: { m: Rec<'msg'>; s: string;
     <ContextMenu>
       <ContextMenuTrigger asChild>
         <div data-msg className={cn('group relative flex gap-3 px-4 py-0.5 hover:bg-muted/40', !grouped && (pref('compact') ? 'mt-1' : 'mt-3'), mentions(m) && 'border-l-2 border-amber-400 bg-amber-400/5')}>
-          {pref('compact') ? null : grouped ? <div className="w-8 shrink-0" /> : <button type="button" aria-label="View profile" className="h-8 shrink-0" onClick={() => openProfile(m.by, s)}><Person user={m.by} s={s} /></button>}
+          {pref('compact') ? null : grouped ? <div className="w-8 shrink-0" /> : <UserMenu user={m.by} s={isDM(s) ? undefined : s}><button type="button" aria-label="User menu" className="h-8 shrink-0"><Person user={m.by} s={s} /></button></UserMenu>}
           <div className="min-w-0 flex-1 text-sm">
-            {!grouped && <div className="flex items-baseline gap-2"><span className="font-semibold">{person(m.by, s).name}</span><span className="text-xs text-muted-foreground">{clock(d.t)}</span></div>}
+            {!grouped && <div className="flex items-baseline gap-2"><UserMenu user={m.by} s={isDM(s) ? undefined : s}><button type="button" data-author className="font-semibold hover:underline">{person(m.by, s).name}</button></UserMenu><span className="text-xs text-muted-foreground">{clock(d.t)}</span></div>}
             {d.reply && <div className="truncate border-l-2 pl-2 text-xs text-muted-foreground">{quoted ? `${person(quoted.by, s).name}: ${quoted.d.text || quoted.d.file?.name}` : 'Original message removed'}</div>}
             {hidden && <button type="button" data-automod className="text-xs italic text-muted-foreground" onClick={() => setRevealed(mine || mod)}>Hidden by AutoMod{(mine || mod) && ', tap to show'}</button>}
             {d.poll && !hidden && <Poll m={m} s={s} />}
@@ -174,6 +175,10 @@ export default function Chat({ s, c }: { s: string; c: string }) {
   const change = (t: string) => { setText(t); drafts.set(key, t); };
   const stick = () => { if (atEnd.current && box.current) box.current.scrollTop = box.current.scrollHeight; };
   useEffect(() => { stick(); markRead(s, c); });
+  useEffect(() => {
+    composer.insert = (t) => { change((drafts.get(key) || '') + t); setTimeout(() => input.current?.focus(), 50); };
+    return () => { delete composer.insert; };
+  });
   const who = typers(s, c);
   const query = /@([\p{L}\p{N}_]*)$/u.exec(text)?.[1];
   const suggestions = query == null || isDM(s) ? [] : members(s).filter((u) => u !== S.me && person(u, s).name.toLowerCase().startsWith(query.toLowerCase())).slice(0, 5);
