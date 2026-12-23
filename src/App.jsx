@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { CommandDialog, CommandInput, CommandList, CommandEmpty, CommandGroup, CommandItem } from '@/components/ui/command';
 import { useIsMobile } from '@/hooks/use-mobile';
 import * as engine from '@/lib/engine';
+import * as vault from '@/lib/vault';
 import { S, useStore, get, list, isDM, dmPeer, person, open } from '@/lib/engine';
 import Auth from '@/views/Auth';
 import AppSidebar from '@/views/AppSidebar';
@@ -113,10 +114,15 @@ function Workspace() {
 
 export default function App() {
   useStore();
-  const [ready, setReady] = useState(false);
+  const [ready, setReady] = useState(false), [checking, setChecking] = useState(true);
+  const enter = async (identity, account) => { await engine.start(identity, account); setReady(true); };
+  useEffect(() => {
+    vault.resume().then((x) => x && enter(x.identity, x.name)).catch((e) => console.error(e)).finally(() => setChecking(false));
+  }, []);
+  if (checking) return null;
   return (
     <TooltipProvider>
-      {ready ? <Workspace /> : <Auth onDone={async (identity, account) => { await engine.start(identity, account); setReady(true); }} />}
+      {ready ? <Workspace /> : <Auth onDone={enter} />}
       <Toaster position="top-center" />
     </TooltipProvider>
   );

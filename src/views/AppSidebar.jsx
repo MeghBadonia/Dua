@@ -8,6 +8,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu';
 import { Separator } from '@/components/ui/separator';
 import { cn } from '@/lib/utils';
+import * as vault from '@/lib/vault';
 import { S, list, unread, mentions, isDM, dms, dmPeer, person, rank, put, open, serverOf, leaveServer, voiceMembers, joinVoice, leaveVoice, toggleVoice, saveProfile, get, set, setDevices, setPrefs, pref, friendsAndRequests, markServerRead } from '@/lib/engine';
 import { openProfile } from '@/views/Profile';
 import Person from '@/views/Person';
@@ -161,7 +162,7 @@ export default function AppSidebar({ channel }) {
                   </DropdownMenuSub>
                   <DropdownMenuSeparator />
                   {!pref('streamer') && <DropdownMenuItem onClick={() => navigator.clipboard.writeText(S.me).then(() => toast('User ID copied'))}>Copy my user ID</DropdownMenuItem>}
-                  <DropdownMenuItem onClick={() => location.reload()}><LogOut />Switch account</DropdownMenuItem>
+                  <DropdownMenuItem onClick={vault.logout}><LogOut />Log out</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
               <AudioMenu input />

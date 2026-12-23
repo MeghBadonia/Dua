@@ -50,7 +50,7 @@ function Account() {
         <Button type="submit" id="pw-save" disabled={busy}>Change password</Button>
       </form>
       <Heading>Sessions</Heading>
-      <Button variant="secondary" onClick={() => location.reload()}>Log out</Button>
+      <Button variant="secondary" onClick={vault.logout}>Log out</Button>
       <Button variant="destructive" onClick={() => confirmAction('Delete account?', 'Your identity, servers and messages are erased from this device. This cannot be undone.', async () => { await vault.deleteAccount(S.account); location.reload(); })}>Delete account</Button>
     </>
   );

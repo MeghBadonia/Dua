@@ -35,6 +35,27 @@ async function derive(password, salt) {
   const base = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
   return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 600000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
+/* Staying signed in: the browser keeps the unlock key, never the password. The key can be used but not read out. */
+async function session(mode, fn) {
+  const store = await open('commons-session');
+  return new Promise((ok, no) => {
+    const t = store.transaction('meta', mode), r = fn(t.objectStore('meta'));
+    t.oncomplete = () => { store.close(); ok(r.result); }; t.onerror = t.onabort = () => { store.close(); no(t.error); };
+  });
+}
+const startSession = (name) => session('readwrite', (s) => s.put({ name, key }, 'current'));
+export const endSession = () => session('readwrite', (s) => s.delete('current'));
+export async function resume() {
+  const saved = await session('readonly', (s) => s.get('current'));
+  if (!saved || !accounts().includes(saved.name)) return null;
+  db = await open(dbName(saved.name));
+  key = saved.key;
+  try {
+    const { userKey } = await openJSON(await tx('meta', 'readonly', (s) => s.get('identity')));
+    return { name: saved.name, identity: await importUserIdentity(userKey) };
+  } catch { key = null; await endSession(); return null; }
+}
+
 export async function createAccount(name, password) {
   if (taken(name)) throw new Error('That account already exists on this device');
   db = await open(dbName(name));
@@ -45,6 +66,7 @@ export async function createAccount(name, password) {
   await tx('meta', 'readwrite', (s) => s.put(salt, 'salt'));
   await tx('meta', 'readwrite', (s) => s.put(box, 'identity'));
   remember([...accounts(), name]);
+  await startSession(name);
   return identity;
 }
 export async function login(name, password) {
@@ -55,9 +77,11 @@ export async function login(name, password) {
   let saved;
   try { saved = await openJSON(await tx('meta', 'readonly', (s) => s.get('identity'))); }
   catch { key = null; throw new Error('Wrong password'); }
+  await startSession(name);
   return importUserIdentity(saved.userKey);
 }
-export function deleteAccount(name) {
+export async function deleteAccount(name) {
+  await endSession();
   db.close(); remember(accounts().filter((a) => a !== name));
   return new Promise((ok) => { const r = indexedDB.deleteDatabase(dbName(name)); r.onsuccess = r.onerror = r.onblocked = ok; });
 }
@@ -100,7 +124,9 @@ export async function changePassword(name, oldPassword, newPassword) {
     t.oncomplete = ok; t.onerror = t.onabort = () => no(t.error);
   });
   key = nextKey;
+  await startSession(name);
 }
+export async function logout() { await endSession(); location.reload(); }
 
 /* Backups stay encrypted: the file is only useful with the account password. */
 const pack = (b) => ({ iv: b64(b.iv), data: b64(b.data) });

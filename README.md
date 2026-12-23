@@ -40,3 +40,5 @@ roles (owner, admin, moderator), bans, encrypted local storage and encrypted bac
 - Themes, accent colours, compact mode, spoilers (`||text||`), streamer mode
 - Mic test, camera test, input and output device selection, password change
 
+
+You stay signed in on a browser until you log out. The browser keeps a non-exportable unlock key, not your password, so log out on shared computers.
