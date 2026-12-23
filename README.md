@@ -1,4 +1,4 @@
-# Commons: a decentralised Discord-style app
+# Dua: a decentralised Discord-style app
 
 Vite + React (plain JavaScript) + Tailwind + official shadcn/ui components. No backend of your own.
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { SmilePlus, Reply, Pencil, Trash2, Pin, Paperclip, Send, Mic, X, FileIcon } from 'lucide-react';
+import { SmilePlus, Reply, Pencil, Trash2, Pin, Paperclip, Send, Mic, X, FileIcon, UserPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils';
 import { S, get, list, put, rank, isDM, dmPeer, person, members, markRead, mentions, typing, typers, sendMessage, fileURL, safeMime, pref, isBlocked } from '@/lib/engine';
 import { openProfile } from '@/views/Profile';
 import Person from '@/views/Person';
-import { confirmAction } from '@/views/Dialogs';
+import { confirmAction, openDialog } from '@/views/Dialogs';
 
 const QUICK = ['👍', '❤️', '😂', '🎉', '👀', '🔥'];
 const EMOJI = '😀 😂 🙂 😉 😊 😍 😎 🤔 😐 🙄 😴 😢 😭 😡 🤯 🥳 👍 👎 👏 🙌 🙏 💪 👀 🔥 ✨ 🎉 ❤️ 💯 ✅ ❌ 🚀 🐛 ☕ 🍕'.split(' ');
@@ -141,7 +141,13 @@ export default function Chat({ s, c }) {
   return (
     <div className="flex h-full min-h-0 flex-col" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); upload(e.dataTransfer.files); }}>
       <div id="msgs" ref={box} className="min-h-0 flex-1 overflow-auto py-3" onScroll={(e) => { const b = e.currentTarget; atEnd.current = b.scrollHeight - b.scrollTop - b.clientHeight < 80; }} onLoadCapture={stick}>
-        {!msgs.length && <div className="p-4"><h2 className="text-xl font-semibold">Welcome to {name}</h2><p className="text-sm text-muted-foreground">This is the start of the conversation.</p></div>}
+        {!msgs.length && (
+          <div className="space-y-2 px-4 py-6">
+            <h2 className="text-3xl font-semibold">{name}</h2>
+            <p className="text-sm text-muted-foreground">{isDM(s) ? 'Only the two of you can read this. Say hello.' : 'No messages yet. Say hello, or invite someone to talk to.'}</p>
+            {!isDM(s) && <Button size="sm" variant="secondary" onClick={() => openDialog('invite', s)}><UserPlus />Invite people</Button>}
+          </div>
+        )}
         {msgs.map((m, i) => <Message key={m.id} m={m} s={s} grouped={i > 0 && msgs[i - 1].by === m.by && m.d.t - msgs[i - 1].d.t < 300000 && !m.d.reply}
           onReply={(x) => { setReply(x.id); input.current.focus(); }} onEdit={(x) => { setEditing(x.id); change(x.d.text || ''); input.current.focus(); }} />)}
       </div>

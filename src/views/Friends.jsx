@@ -57,7 +57,7 @@ export default function Friends() {
         ) : (
           <>
             <Input aria-label="Search friends" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />
-            <div className="text-xs font-medium uppercase text-muted-foreground">{tab} — {rows.length}</div>
+            <div className="text-sm text-muted-foreground">{rows.length} {{ online: 'online', all: 'friends', pending: 'pending' }[tab]}</div>
             <div>
               {rows.map(({ user, state }) => (
                 <Row key={user} user={user} sub={state === 'friend' ? person(user).note || LABEL[presence(user)] : state === 'incoming' ? 'Incoming friend request' : 'Request sent'}>
@@ -66,7 +66,12 @@ export default function Friends() {
                   {state !== 'friend' && <Button size="icon-sm" variant="ghost" aria-label={state === 'incoming' ? 'Decline' : 'Cancel request'} onClick={() => setFriend(user, false)}><X /></Button>}
                 </Row>
               ))}
-              {!rows.length && <p className="py-8 text-center text-sm text-muted-foreground">Nothing here yet.</p>}
+              {!rows.length && (
+                <div className="flex flex-col items-center gap-3 py-10 text-center text-sm text-muted-foreground">
+                  <p>{{ online: 'None of your friends are online right now.', all: 'You have no friends added yet.', pending: 'No requests waiting.' }[tab]}</p>
+                  <Button size="sm" onClick={() => setTab('add')}>Add a friend</Button>
+                </div>
+              )}
             </div>
           </>
         )}

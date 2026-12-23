@@ -118,7 +118,7 @@ export async function exportBackup() {
 }
 export async function restoreBackup(file, name) {
   const d = JSON.parse(await file.text());
-  if (d.app !== 'commons') throw new Error('Not a Commons backup');
+  if (d.app !== 'commons') throw new Error('Not a Dua backup');
   if (taken(name)) throw new Error('Choose a new account name');
   db = await open(dbName(name));
   await tx('meta', 'readwrite', (s) => s.put(unb64(d.salt), 'salt'));

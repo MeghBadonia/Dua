@@ -16,7 +16,7 @@ import { openDialog, confirmAction } from '@/views/Dialogs';
 function RailButton({ label, active, dot, children, ...props }) {
   return (
     <div className="relative flex justify-center">
-      <span className={cn('absolute left-0 top-1/2 w-1 -translate-y-1/2 rounded-r bg-foreground transition-all', active ? 'h-7' : dot ? 'h-2' : 'h-0')} />
+      <span className={cn('absolute left-0 top-1/2 w-1 -translate-y-1/2 rounded-r bg-primary transition-all', active ? 'h-7' : dot ? 'h-2' : 'h-0')} />
       <Tooltip>
         <TooltipTrigger asChild><Button variant={active ? 'default' : 'secondary'} size="icon-lg" aria-label={label} className="rounded-xl text-xs font-semibold" {...props}>{children}</Button></TooltipTrigger>
         <TooltipContent side="right">{label}</TooltipContent>
@@ -93,7 +93,7 @@ export default function AppSidebar({ channel }) {
                   <DropdownMenuItem variant="destructive" onClick={() => confirmAction(`Leave ${server.n}?`, 'Its messages are deleted from this device.', () => leaveServer(s))}><LogOut />Leave server</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
-            ) : <span className="px-2 font-semibold">{dm ? 'Messages' : 'Commons'}</span>}
+            ) : <span className="px-2 font-semibold">{dm ? 'Messages' : 'Dua'}</span>}
           </SidebarHeader>
           <SidebarContent>
             {server && [['text', 'Text channels'], ['voice', 'Voice channels']].map(([kind, label]) => (

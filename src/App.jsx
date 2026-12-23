@@ -16,6 +16,7 @@ import Chat, { PinList } from '@/views/Chat';
 import Members from '@/views/Members';
 import Voice from '@/views/Voice';
 import Friends from '@/views/Friends';
+import Mesh from '@/views/Mesh';
 import { openProfile, ProfileDialog } from '@/views/Profile';
 import { Dialogs, openDialog } from '@/views/Dialogs';
 
@@ -60,7 +61,7 @@ function Workspace() {
   const { s, c } = S.view;
   const dm = isDM(s), home = s === 'home', inServer = !!s && !dm && !home;
   const badge = engine.pref('badge') ? engine.pings() : 0;
-  useEffect(() => { document.title = badge ? `(${badge}) Commons` : 'Commons'; }, [badge]);
+  useEffect(() => { document.title = badge ? `(${badge}) Dua` : 'Dua'; }, [badge]);
   const channel = inServer ? get(s, c) || list(s, 'channel').find((x) => x.d.kind === 'text') : null;
   const channelId = dm ? (dmPeer(s) ? 'dm' : undefined) : channel?.id;
   const voice = channel?.d.kind === 'voice';
@@ -77,8 +78,8 @@ function Workspace() {
         <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3">
           <SidebarTrigger />
           <Separator orientation="vertical" className="!h-5" />
-          {home ? <Users className="size-4 text-muted-foreground" /> : dm ? <AtSign className="size-4 text-muted-foreground" /> : voice ? <Volume2 className="size-4 text-muted-foreground" /> : <Hash className="size-4 text-muted-foreground" />}
-          <strong id="title" className="truncate">{title || 'Commons'}</strong>
+          {!s ? null : home ? <Users className="size-4 text-muted-foreground" /> : dm ? <AtSign className="size-4 text-muted-foreground" /> : voice ? <Volume2 className="size-4 text-muted-foreground" /> : <Hash className="size-4 text-muted-foreground" />}
+          <strong id="title" className="truncate">{title || 'Dua'}</strong>
           {dm && dmPeer(s) && <Button variant="ghost" size="icon-sm" aria-label="Verify identity" onClick={() => openProfile(dmPeer(s))}><ShieldCheck className={S.verified[dmPeer(s)] ? 'text-emerald-500' : 'text-muted-foreground'} /></Button>}
           {inServer && <span id="online" className="shrink-0 text-xs text-muted-foreground">{engine.onlineCount(s) + 1} online</span>}
           <span className="flex-1" />
@@ -89,10 +90,11 @@ function Workspace() {
         <div className="flex min-h-0 flex-1">
           <div className="min-w-0 flex-1">
             {!s ? (
-              <div className="flex h-full flex-col items-center justify-center gap-4 p-6 text-center">
-                <h1 className="text-2xl font-semibold">Welcome to Commons</h1>
-                <p className="max-w-sm text-muted-foreground">Create a server for your people, or join one with an invite link. It lives on your devices.</p>
-                <Button id="start" onClick={() => openDialog('add')}><Plus />Create or join a server</Button>
+              <div className="flex h-full flex-col items-center justify-center gap-4 overflow-auto p-6 text-center">
+                <Mesh names={[person(S.me).name, '+', '+']} className="w-64 max-w-full" />
+                <h1 className="text-3xl font-semibold">Start with your people</h1>
+                <p className="max-w-sm text-muted-foreground">Make a server and send the invite link, or paste a link a friend sent you.</p>
+                <Button id="start" size="lg" onClick={() => openDialog('add')}><Plus />Create or join a server</Button>
               </div>
             ) : home ? <Friends /> : voice ? <Voice s={s} c={channel.id} /> : channelId ? <Chat key={s + channelId} s={s} c={channelId} /> : dm ? <p className="p-6 text-muted-foreground">Pick a member in a server to start a direct message.</p> : <p className="p-6 text-muted-foreground">Waiting for another member to come online and share this server’s channels…</p>}
           </div>

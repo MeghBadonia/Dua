@@ -41,6 +41,6 @@ export default function Members({ s }) {
   const all = members(s).sort((a, b) => rank(s, b) - rank(s, a) || person(a, s).name.localeCompare(person(b, s).name));
   const online = all.filter((u) => presence(u, s) !== 'offline'), offline = all.filter((u) => presence(u, s) === 'offline');
   return [['Online', online], ['Offline', offline]].map(([label, group]) => group.length > 0 && (
-    <div key={label} className="mb-3"><div className="px-2 py-1 text-xs font-medium uppercase text-muted-foreground">{label} — {group.length}</div>{group.map((u) => <Member key={u} user={u} s={s} />)}</div>
+    <div key={label} className="mb-3"><div className="px-2 py-1 text-sm text-muted-foreground">{label}, {group.length}</div>{group.map((u) => <Member key={u} user={u} s={s} />)}</div>
   ));
 }

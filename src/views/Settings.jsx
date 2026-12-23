@@ -146,7 +146,7 @@ function Appearance() {
       <Heading>Theme</Heading>
       <div className="flex flex-wrap gap-3">{[['light', '#fff', 'Light'], ['graphite', '#26272b', 'Graphite'], ['black', '#000', 'Black'], ['system', 'linear-gradient(135deg,#fff 50%,#26272b 50%)', 'Same as device']].map(([v, c, l]) => swatch('theme', v, c, l))}</div>
       <Heading>Accent colour</Heading>
-      <div className="flex flex-wrap gap-3">{[['neutral', '#a1a1aa'], ['blue', '#5865f2'], ['green', '#22a06b'], ['rose', '#e11d68'], ['violet', '#9333ea']].map(([v, c]) => swatch('accent', v, c, v))}</div>
+      <div className="flex flex-wrap gap-3">{[['marigold', '#eba937'], ['neutral', '#a1a1aa'], ['blue', '#5865f2'], ['green', '#22a06b'], ['rose', '#e11d68'], ['violet', '#9333ea']].map(([v, c]) => swatch('accent', v, c, v))}</div>
       <Heading>Messages</Heading>
       <Toggle k="compact" label="Compact mode" help="Hide avatars and tighten spacing." />
       <Toggle k="media" label="Show images, video and files" />
@@ -160,7 +160,7 @@ function Appearance() {
 }
 const Streamer = () => <><Toggle k="streamer" label="Streamer mode" help="Blurs invite links, hides user IDs, and turns off sounds and notifications." /></>;
 function Data() {
-  const backup = async () => { const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(await vault.exportBackup()), download: 'commons-backup.json' }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); };
+  const backup = async () => { const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(await vault.exportBackup()), download: 'dua-backup.json' }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); };
   return <><p className="text-sm text-muted-foreground">Backups stay encrypted with your password. Restore from the login screen.</p><Button id="export" variant="secondary" onClick={backup}>Download backup</Button></>;
 }
 

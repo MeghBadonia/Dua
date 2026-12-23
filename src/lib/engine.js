@@ -8,7 +8,7 @@ import { signRecord, authentic, shaped, allowed, dmAllowed, ORDER } from './reco
 const APP_ID = 'commons-p2p-v1';
 export const MAXFILE = 25 * 1024 * 1024;
 export const S = { me: '', account: '', profile: {}, servers: [], view: { s: '', c: '' }, voice: null, typing: {}, read: {}, filesRev: 0, devices: {}, pre: { mic: true, deaf: false }, prefs: {}, blocked: [], verified: {}, volumes: {} };
-export const DEFAULTS = { theme: 'graphite', accent: 'neutral', compact: false, media: true, reactions: true, spoilers: false, emoticons: true, sendButton: true, desktop: true, soundMessage: true, soundVoice: true, mute: false, badge: true, friendsOnly: false, streamer: false, echo: true, noise: true, gain: true, outputVolume: 100, mutedServers: [] };
+export const DEFAULTS = { theme: 'graphite', accent: 'marigold', compact: false, media: true, reactions: true, spoilers: false, emoticons: true, sendButton: true, desktop: true, soundMessage: true, soundVoice: true, mute: false, badge: true, friendsOnly: false, streamer: false, echo: true, noise: true, gain: true, outputVolume: 100, mutedServers: [] };
 const R = new Map(); // "space|id" -> record
 const rooms = new Map(); // server id -> { room, msg, file, peers: Map(userId -> {peerIds:Set, voice, status}) }
 const remote = new Map(); // peerId -> { user, mic, cam, screen: MediaStream }
@@ -214,7 +214,7 @@ function notify(m) {
   if (here || !(isDM(m.s) || mentions(m))) return;
   const title = `${person(m.by, m.s).name}: ${(m.d.text || m.d.file?.name || '').slice(0, 80)}`;
   toast(title); if (pref('soundMessage')) blip(880);
-  if (pref('desktop') && document.hidden && window.Notification?.permission === 'granted') { try { new Notification('Commons', { body: title }); } catch { /* unsupported */ } }
+  if (pref('desktop') && document.hidden && window.Notification?.permission === 'granted') { try { new Notification('Dua', { body: title }); } catch { /* unsupported */ } }
 }
 let actx;
 export function blip(f) {
