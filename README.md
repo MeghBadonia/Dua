@@ -1,10 +1,12 @@
 # Dua: a decentralised Discord-style app
 
-Vite + React (plain JavaScript) + Tailwind + official shadcn/ui components. No backend of your own.
+Vite + React + strict TypeScript + Tailwind + official shadcn/ui components. No backend of your own.
 
 ## Run
     npm install
     npm run dev
+    npm run lint    # no warnings allowed
+    npm run build   # type checks, then builds
 
 ## Publish on GitHub Pages
 Push to `main`, then set Settings → Pages → Source to **GitHub Actions**.
