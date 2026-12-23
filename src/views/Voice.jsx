@@ -6,6 +6,7 @@ import { Card } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 import { S, person, voiceMembers, joinVoice, leaveVoice, toggleVoice, toggleCamera, toggleScreen } from '@/lib/engine';
 import Person from '@/views/Person';
+import { Soundboard } from '@/views/Extras';
 
 function Video({ stream, mirror }) {
   const ref = useRef(null);
@@ -32,6 +33,7 @@ export function VoiceControls() {
       <Toggle id="v-cam" label="Camera" icon={v.camStream ? Camera : CameraOff} on={!!v.camStream} onClick={toggleCamera} />
       <Toggle id="v-screen" label="Share screen" icon={MonitorUp} on={!!v.screenStream} onClick={toggleScreen} />
       <Toggle id="v-hand" label="Raise hand" icon={Hand} on={v.hand} onClick={() => toggleVoice('hand')} />
+      <Soundboard />
       <Button id="v-leave" variant="destructive" onClick={leaveVoice}><PhoneOff />Leave</Button>
     </div>
   );

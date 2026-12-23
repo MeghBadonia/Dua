@@ -3,12 +3,13 @@ import { joinRoom } from 'trystero';
 import { useSyncExternalStore } from 'react';
 import { toast } from 'sonner';
 import * as vault from './vault';
+import { BUILTIN, playBuiltin } from './sounds';
 import { signRecord, authentic, shaped, allowed, dmAllowed, ORDER } from './records';
 
 const APP_ID = 'commons-p2p-v1';
 export const MAXFILE = 25 * 1024 * 1024;
-export const S = { me: '', account: '', profile: {}, servers: [], view: { s: '', c: '' }, voice: null, typing: {}, read: {}, filesRev: 0, devices: {}, pre: { mic: true, deaf: false }, prefs: {}, blocked: [], verified: {}, volumes: {} };
-export const DEFAULTS = { theme: 'graphite', accent: 'marigold', compact: false, media: true, reactions: true, spoilers: false, emoticons: true, sendButton: true, desktop: true, soundMessage: true, soundVoice: true, mute: false, badge: true, friendsOnly: false, streamer: false, echo: true, noise: true, gain: true, outputVolume: 100, mutedServers: [] };
+export const S = { me: '', account: '', profile: {}, servers: [], view: { s: '', c: '' }, voice: null, typing: {}, read: {}, filesRev: 0, devices: {}, pre: { mic: true, deaf: false }, prefs: {}, blocked: [], verified: {}, volumes: {}, saved: [], notes: {}, accepted: {}, reminders: [] };
+export const DEFAULTS = { theme: 'graphite', accent: 'marigold', compact: false, media: true, reactions: true, spoilers: false, emoticons: true, sendButton: true, desktop: true, soundMessage: true, soundVoice: true, mute: false, badge: true, friendsOnly: false, streamer: false, echo: true, noise: true, gain: true, outputVolume: 100, mutedServers: [], mutedChannels: [], boardVolume: 60, entrance: '', serverThemes: true };
 const R = new Map(); // "space|id" -> record
 const rooms = new Map(); // server id -> { room, msg, file, peers: Map(userId -> {peerIds:Set, voice, status}) }
 const remote = new Map(); // peerId -> { user, mic, cam, screen: MediaStream }
@@ -39,7 +40,7 @@ export function rank(s, user) {
 }
 export const banned = (s, user) => !!get(s, 'ban.' + user);
 export function person(user, s) {
-  if (user === S.me) return { ...S.profile, name: S.profile.name || S.account };
+  if (user === S.me) return { ...S.profile, name: (s && serverOf(s)?.nick) || S.profile.name || S.account };
   const spaces = s && !isDM(s) ? [s] : S.servers.map((x) => x.s);
   for (const sp of spaces) { const m = get(sp, 'member.' + user); if (m) return m.d; }
   return { name: user.slice(0, 6) };
@@ -93,8 +94,54 @@ export const activeVoice = () => S.servers.flatMap((x) => list(x.s, 'channel').f
 export const pings = () => (S.account ? [...S.servers.map((x) => x.s), ...dms()].reduce((n, s) => n + (isDM(s) ? unread(s, 'dm').length : pref('mutedServers').includes(s) ? 0 : list(s, 'channel').reduce((m, c) => m + unread(s, c.id).filter(mentions).length, 0)), 0) : 0);
 export function markServerRead(s) { const read = { ...S.read }; for (const c of list(s, 'channel')) read[s + '|' + c.id] = Date.now(); S.read = read; vault.metaSet('read', read); bump(); }
 
+/* ---- server customisation ---- */
+export const cfg = (s) => get(s, 'meta')?.d || {};
+export const hexColor = (c) => (/^#[0-9a-f]{6}$/i.test(c) ? c : undefined);
+export const can = (s, what) => rank(s, S.me) >= 1 || (what === 'files' || what === 'sounds' ? cfg(s).perms?.[what] !== false : !!cfg(s).perms?.[what]);
+export const saveServer = (s, patch) => put(s, 'server', { ...cfg(s), name: cfg(s).name || serverOf(s)?.n, ...patch }, 'meta');
+export const customRoles = (s) => list(s, 'crole');
+export const rolesOf = (s, user) => (get(s, 'role.' + user)?.d.tags || []).map((id) => get(s, id)).filter(Boolean);
+export const nameColor = (s, user) => hexColor(rolesOf(s, user)[0]?.d.color);
+export const setRole = (s, user, patch) => put(s, 'role', { role: 'member', tags: [], ...get(s, 'role.' + user)?.d, ...patch, user }, 'role.' + user);
+export const expressions = (s, type) => (s && !isDM(s) ? list(s, type) : []);
+export const findEmoji = (s, name) => expressions(s, 'emoji').find((e) => e.d.name === name);
+export const automodded = (s, m) => {
+  if (isDM(s) || rank(s, m.by) > 0) return false;
+  const { words = [], maxMentions = 0 } = cfg(s), text = (m.d.text || '').toLowerCase();
+  return words.some((w) => w && text.includes(String(w).toLowerCase())) || (maxMentions > 0 && (text.match(/@/g) || []).length > maxMentions);
+};
+export async function addMedia(s, type, name, blob, extra = {}) {
+  const id = await vault.sha(await blob.arrayBuffer()), meta = { id, name: name.slice(0, 40), mime: blob.type, size: blob.size };
+  await vault.putFile({ ...meta, blob });
+  return put(s, type, { name: name.slice(0, 32), t: Date.now(), file: meta, ...extra }, { emoji: 'e.', sticker: 'k.', sound: 'n.' }[type] + vault.uid(6));
+}
+export async function saveLocal(key, value) { S[key] = value; bump(); await vault.metaSet(key, value); }
+
+/* soundboard: only a sound's id travels; everyone in the voice channel plays their own copy */
+export async function playSound(s, id) {
+  if (BUILTIN[id]) return playBuiltin(id, pref('mute') ? 0 : pref('boardVolume') / 100);
+  const sound = get(s, id);
+  if (!sound || sound.type !== 'sound' || pref('mute')) return;
+  const url = await fileURL(sound.d.file, s);
+  if (!url) return;
+  const a = new Audio(url);
+  a.volume = pref('boardVolume') / 100;
+  setTimeout(() => a.pause(), 8000);
+  a.play().catch(() => {});
+}
+export function fireSound(id) {
+  const v = S.voice;
+  if (!v || v.deaf || !can(v.s, 'sounds')) return;
+  playSound(v.s, id);
+  broadcast(v.s, { t: 'sound', c: v.c, id });
+}
+export function moderateVoice(s, user, channel) {
+  const ids = peerIdsOf(s, user);
+  if (ids.length) rooms.get(s).msg.send({ t: 'move', c: channel }, { target: ids });
+}
+
 /* ---- writing and merging records ---- */
-const context = (s) => ({ owner: serverOf(s)?.o, rank: (u) => rank(s, u), bannedAt: (u) => get(s, 'ban.' + u)?.u });
+const context = (s) => ({ owner: serverOf(s)?.o, rank: (u) => rank(s, u), bannedAt: (u) => get(s, 'ban.' + u)?.u, config: get(s, 'meta'), channel: (id) => get(s, id) });
 function store(rec) {
   R.set(rec.s + '|' + rec.id, rec);
   vault.saveRecord(rec.s + '|' + rec.id, rec).catch(() => toast.error('Could not save: storage may be full'));
@@ -109,6 +156,7 @@ export function put(s, type, d, id, del = false) {
     const rec = await signRecord({ s, id, type, d, del, by: S.me, u: Math.max(Date.now(), (old?.u || 0) + 1) }, identity);
     const ok = isDM(s) ? dmAllowed(rec) : allowed(rec, old && { ...old, author }, context(s));
     if (!ok) return toast.error('You don’t have permission to do that');
+    if (!shaped(rec)) return toast.error('That is too large to share. Try a shorter text or a smaller picture.');
     store({ ...rec, author });
     if (type === 'server') updateServer(s, { n: d.name });
     broadcast(s, { t: 'rec', rec });
@@ -125,6 +173,7 @@ function merge(rec) {
     const author = old?.author || old?.by || rec.by;
     if (!(isDM(rec.s) ? dmAllowed(rec) && rec.s.split(':').includes(S.me) : allowed(rec, old && { ...old, author }, context(rec.s)))) return false;
     store({ ...rec, author });
+    if (rec.type === 'sound' && !rec.del && rec.d.file) fileURL(rec.d.file, rec.s); // fetch now so it plays on the first press
     if (rec.type === 'server' && !rec.del) updateServer(rec.s, { n: rec.d.name });
     if (rec.type === 'ban' && !rec.del && rec.d.user === S.me) { toast.error(`You were removed from ${serverOf(rec.s)?.n}`); setTimeout(() => leaveServer(rec.s), 0); }
     return !old;
@@ -199,6 +248,11 @@ async function join(server) {
       p.voice = data.v && data.v.s === s ? data.v : null;
       if (S.voice?.s === s && p.voice?.c === S.voice.c && before?.c !== S.voice.c) pref('soundVoice') && blip(660);
       syncMedia(); bump();
+    } else if (data.t === 'sound' && p && S.voice?.s === s && p.voice?.c === S.voice.c && data.c === S.voice.c) {
+      const now = Date.now();
+      if (!isBlocked(userId) && !S.voice.deaf && (rank(s, userId) >= 1 || cfg(s).perms?.sounds !== false) && now - (p.lastSound || 0) > 900) { p.lastSound = now; playSound(s, String(data.id)); }
+    } else if (data.t === 'move' && S.voice?.s === s && rank(s, userId) >= 1 && rank(s, userId) > rank(s, S.me)) {
+      if (data.c && get(s, data.c)?.d.kind === 'voice') { joinVoice(s, data.c); toast('A moderator moved you'); } else { leaveVoice(); toast('A moderator disconnected you from voice'); }
     } else if (data.t === 'want') sendFile(s, peerId, userId, String(data.id));
   });
   file.onMessage(async (buf, { userId, metadata }) => {
@@ -233,14 +287,20 @@ function updateServer(s, patch) {
   const x = serverOf(s);
   if (x && Object.entries(patch).some(([k, v]) => x[k] !== v)) { S.servers = S.servers.map((y) => (y.s === s ? { ...y, ...patch } : y)); saveServers(); bump(); }
 }
-const memberData = () => ({ name: S.profile.name || S.account, about: S.profile.about || '', avatar: S.profile.avatar || '', pronouns: S.profile.pronouns || '', note: S.profile.note || '', banner: S.profile.banner || '' });
-export async function createServer(name) {
+const memberData = (s) => ({ joined: get(s, 'member.' + S.me)?.d.joined || Date.now(), name: serverOf(s)?.nick || S.profile.name || S.account, about: S.profile.about || '', avatar: S.profile.avatar || '', pronouns: S.profile.pronouns || '', note: S.profile.note || '', banner: S.profile.banner || '' });
+export async function createServer(name, template) {
   const server = { s: vault.uid(12), k: vault.uid(24), o: S.me, n: name };
   S.servers = [...S.servers, server]; await saveServers(); await join(server);
-  await put(server.s, 'server', { name }, 'meta');
-  await put(server.s, 'member', memberData(), 'member.' + S.me);
-  await put(server.s, 'channel', { name: 'general', kind: 'text', t: 1 }, 'c.general');
-  await put(server.s, 'channel', { name: 'Lounge', kind: 'voice', t: 2 }, 'c.lounge');
+  const look = template ? cfg(template) : {};
+  await put(server.s, 'server', { ...look, name }, 'meta');
+  await put(server.s, 'member', memberData(server.s), 'member.' + S.me);
+  const channels = template ? list(template, 'channel') : [];
+  for (const c of channels) await put(server.s, 'channel', c.d, c.id);
+  if (!channels.length) {
+    await put(server.s, 'channel', { name: 'general', kind: 'text', t: 1 }, 'c.general');
+    await put(server.s, 'channel', { name: 'Lounge', kind: 'voice', t: 2 }, 'c.lounge');
+  }
+  if (template) for (const r of list(template, 'crole')) await put(server.s, 'crole', r.d, r.id);
   open(server.s, 'c.general');
 }
 const toUrlSafe = (s) => s.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -262,7 +322,7 @@ export async function joinServer(text) {
   if (!server) throw new Error('That invite is not valid');
   if (!serverOf(server.s)) {
     S.servers = [...S.servers, server]; await saveServers(); await join(server);
-    await put(server.s, 'member', memberData(), 'member.' + S.me);
+    await put(server.s, 'member', memberData(server.s), 'member.' + S.me);
   }
   open(server.s, 'c.general');
 }
@@ -276,20 +336,32 @@ export async function leaveServer(s) {
 }
 export const open = (s, c = '') => set({ view: { s, c } });
 
+export async function saveNick(s, nick) {
+  S.servers = S.servers.map((x) => (x.s === s ? { ...x, nick } : x)); await saveServers();
+  await put(s, 'member', memberData(s), 'member.' + S.me);
+}
 export async function saveProfile(patch) {
   S.profile = { ...S.profile, ...patch }; await vault.metaSet('profile', S.profile);
-  for (const x of S.servers) await put(x.s, 'member', memberData(), 'member.' + S.me);
+  for (const x of S.servers) await put(x.s, 'member', memberData(x.s), 'member.' + S.me);
   for (const r of rooms.values()) r.msg.send(hello());
   bump();
 }
 export async function start(id, account) {
   identity = id;
-  Object.assign(S, { me: id.userId, account, profile: (await vault.metaGet('profile')) || { name: account }, servers: (await vault.metaGet('servers')) || [], read: (await vault.metaGet('read')) || {}, devices: (await vault.metaGet('devices')) || {}, prefs: (await vault.metaGet('prefs')) || {}, blocked: (await vault.metaGet('blocked')) || [], verified: (await vault.metaGet('verified')) || {} });
+  Object.assign(S, { me: id.userId, account, profile: (await vault.metaGet('profile')) || { name: account }, servers: (await vault.metaGet('servers')) || [], read: (await vault.metaGet('read')) || {}, devices: (await vault.metaGet('devices')) || {}, prefs: (await vault.metaGet('prefs')) || {}, blocked: (await vault.metaGet('blocked')) || [], verified: (await vault.metaGet('verified')) || {}, saved: (await vault.metaGet('saved')) || [], notes: (await vault.metaGet('notes')) || {}, accepted: (await vault.metaGet('accepted')) || {}, reminders: (await vault.metaGet('reminders')) || [] });
+  setInterval(remind, 15000);
   applyTheme();
   for (const r of await vault.allRecords()) R.set(r.s + '|' + r.id, r);
   await Promise.all(S.servers.map(join));
   S.view = { s: S.servers[0]?.s || '', c: 'c.general' };
   bump();
+}
+
+function remind() {
+  const due = S.reminders.filter((r) => r.at <= Date.now());
+  if (!due.length) return;
+  for (const r of due) toast('Reminder: ' + r.text, { duration: 20000 });
+  saveLocal('reminders', S.reminders.filter((r) => r.at > Date.now()));
 }
 
 /* ---- files ---- */
@@ -312,7 +384,7 @@ async function sendFile(sid, peerId, user, id) {
   await r.file.send(await f.blob.arrayBuffer(), { target: peerId, metadata: { id, name: f.name, mime: f.mime } });
   r.sent.get(peerId)?.delete(id);
 }
-export async function sendMessage(s, c, text, { reply, file } = {}) {
+export async function sendMessage(s, c, text, { reply, file, sticker, poll } = {}) {
   let meta;
   if (file) {
     if (file.size > MAXFILE) return toast.error('Files up to 25 MB');
@@ -320,7 +392,7 @@ export async function sendMessage(s, c, text, { reply, file } = {}) {
     meta = { id, name: (file.name || 'pasted.png').slice(0, 120), mime: file.type || 'application/octet-stream', size: file.size };
     await vault.putFile({ ...meta, blob: file });
   }
-  await put(s, 'msg', { c, t: Date.now(), text, ...(reply && { reply }), ...(meta && { file: meta }) }, `m.${S.me}.${vault.uid()}`);
+  await put(s, 'msg', { c, t: Date.now(), text, ...(reply && { reply }), ...(meta && { file: meta }), ...(sticker && { sticker }), ...(poll && { poll }) }, `m.${S.me}.${vault.uid()}`);
 }
 
 /* ---- voice and video (mesh: everyone in the channel sends to everyone else) ---- */
@@ -343,6 +415,8 @@ const publishVoice = () => { for (const r of rooms.values()) r.msg.send(voiceSta
 export const audioOptions = () => ({ echoCancellation: pref('echo'), noiseSuppression: pref('noise'), autoGainControl: pref('gain'), ...(S.devices.mic && { deviceId: { ideal: S.devices.mic } }) });
 export async function joinVoice(s, c) {
   if (S.voice?.s === s && S.voice.c === c) return;
+  const limit = get(s, c)?.d.limit;
+  if (limit > 0 && rank(s, S.me) < 1 && voiceMembers(s, c).length >= limit) return toast.error('That voice channel is full');
   leaveVoice();
   let micStream = null;
   try { micStream = await navigator.mediaDevices.getUserMedia({ audio: audioOptions() }); }
@@ -350,6 +424,7 @@ export async function joinVoice(s, c) {
   micStream?.getAudioTracks().forEach((t) => (t.enabled = S.pre.mic && !S.pre.deaf));
   S.voice = { s, c, micStream, mic: !!micStream && S.pre.mic, deaf: S.pre.deaf, hand: false, camStream: null, screenStream: null };
   publishVoice(); pref('soundVoice') && blip(520);
+  if (pref('entrance')) setTimeout(() => fireSound(pref('entrance')), 600);
 }
 export function leaveVoice() {
   const v = S.voice;

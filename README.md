@@ -42,3 +42,12 @@ roles (owner, admin, moderator), bans, encrypted local storage and encrypted bac
 
 
 You stay signed in on a browser until you log out. The browser keeps a non-exportable unlock key, not your password, so log out on shared computers.
+
+## Server customisation
+- Soundboard with built-in and uploaded sounds, plus an entrance sound
+- Server icon, banner, wallpaper, accent colour, tag, nickname and join messages
+- Custom emoji, stickers and coloured roles
+- Channel categories, emoji icons, topics, announcement channels, slow mode and voice limits
+- Permissions, rules, AutoMod, move or disconnect from voice, audit log, unban
+- Polls, events, saved messages, reminders, forwarding and private notes
+

@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { SmilePlus, Reply, Pencil, Trash2, Pin, Paperclip, Send, Mic, X, FileIcon, UserPlus } from 'lucide-react';
+import { SmilePlus, Reply, Pencil, Trash2, Pin, Paperclip, Send, Mic, X, FileIcon, UserPlus, Bookmark, Clock, Forward, Hand } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu';
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger, ContextMenuSub, ContextMenuSubTrigger, ContextMenuSubContent } from '@/components/ui/context-menu';
 import { cn } from '@/lib/utils';
-import { S, get, list, put, rank, isDM, dmPeer, person, members, markRead, mentions, typing, typers, sendMessage, fileURL, safeMime, pref, isBlocked } from '@/lib/engine';
+import { S, get, list, put, rank, isDM, dmPeer, person, members, markRead, mentions, typing, typers, sendMessage, fileURL, safeMime, pref, isBlocked, cfg, can, findEmoji, expressions, automodded, saveLocal } from '@/lib/engine';
+import { MediaImage, StickerButton, PollButton } from '@/views/Extras';
 import { openProfile } from '@/views/Profile';
 import Person from '@/views/Person';
 import { confirmAction, openDialog } from '@/views/Dialogs';
@@ -22,8 +23,8 @@ function Spoiler({ children }) {
 const SMILES = { ':)': '🙂', ':-)': '🙂', ':(': '🙁', ':D': '😄', ';)': '😉', ':P': '😛', '<3': '❤️', ':O': '😮' };
 const emojify = (t) => (pref('emoticons') && !t.includes('`') ? t.replace(/(^|\s)(:-\)|:\)|:\(|:D|;\)|:P|<3|:O)(?=\s|$)/g, (_, a, e) => a + SMILES[e]) : t);
 
-function rich(text) {
-  return text.split(/(```[\s\S]+?```|`[^`\n]+`|\*\*[^*]+\*\*|\*[^*\n]+\*|~~[^~]+~~|\|\|[^|]+\|\||https?:\/\/\S+|@[\p{L}\p{N}_]+)/gu).filter(Boolean).map((t, i) => {
+function rich(text, s) {
+  return text.split(/(```[\s\S]+?```|`[^`\n]+`|\*\*[^*]+\*\*|\*[^*\n]+\*|~~[^~]+~~|\|\|[^|]+\|\||https?:\/\/\S+|@[\p{L}\p{N}_]+|:[a-zA-Z0-9_]{1,32}:|^> .*$|^#{1,3} .*$)/gmu).filter(Boolean).map((t, i) => {
     if (t.startsWith('```') && t.endsWith('```') && t.length > 6) return <pre key={i} className="my-1 overflow-x-auto rounded-md border bg-muted p-2 font-mono text-xs">{t.slice(3, -3).trim()}</pre>;
     if (/^`.+`$/.test(t)) return <code key={i} className="rounded bg-muted px-1 py-0.5 font-mono text-xs">{t.slice(1, -1)}</code>;
     if (/^\*\*.+\*\*$/.test(t)) return <b key={i}>{t.slice(2, -2)}</b>;
@@ -31,6 +32,9 @@ function rich(text) {
     if (/^~~.+~~$/.test(t)) return <s key={i}>{t.slice(2, -2)}</s>;
     if (/^https?:\/\//.test(t)) return <a key={i} className="text-sky-400 underline" href={t} target="_blank" rel="noopener noreferrer">{t}</a>;
     if (/^\|\|.+\|\|$/.test(t)) return <Spoiler key={i}>{t.slice(2, -2)}</Spoiler>;
+    if (/^:\w+:$/.test(t)) { const e = findEmoji(s, t.slice(1, -1)); return e ? <MediaImage key={i} file={e.d.file} s={s} alt={t} className="inline size-6 object-contain align-text-bottom" /> : t; }
+    if (t.startsWith('> ')) return <span key={i} className="block border-l-4 pl-2 text-muted-foreground">{t.slice(2)}</span>;
+    if (/^#{1,3} /.test(t)) return <span key={i} className={cn('block font-display font-bold', ['text-2xl', 'text-xl', 'text-lg'][t.indexOf(' ') - 1])}>{t.slice(t.indexOf(' ') + 1)}</span>;
     if (t.startsWith('@')) return <span key={i} className="rounded bg-sky-500/20 px-0.5 text-sky-300">{t}</span>;
     return t;
   });
@@ -50,10 +54,39 @@ function Attachment({ file, s }) {
 
 const reactionsOf = (s, msg) => {
   const out = {};
-  for (const r of list(s, 'react')) if (r.d.msg === msg) (out[r.d.e] ||= []).push(r.by);
+  for (const r of list(s, 'react')) if (r.d.msg === msg && !String(r.d.e).startsWith('poll:')) (out[r.d.e] ||= []).push(r.by);
   return out;
 };
 const toggleReact = (s, msg, e) => { const id = `x.${S.me}.${msg}.${e}`; put(s, 'react', { msg, e, t: Date.now() }, id, !!get(s, id)); };
+
+function Poll({ m, s }) {
+  const votes = list(s, 'react').filter((r) => r.d.msg === m.id && String(r.d.e).startsWith('poll:'));
+  const options = m.d.poll.options || [], count = (i) => votes.filter((v) => v.d.e === 'poll:' + i).length;
+  const total = options.reduce((n, _, i) => n + count(i), 0);
+  const vote = async (i) => {
+    for (const v of votes.filter((x) => x.by === S.me && x.d.e !== 'poll:' + i)) await put(s, 'react', v.d, v.id, true);
+    toggleReact(s, m.id, 'poll:' + i);
+  };
+  return (
+    <div data-poll className="my-1 max-w-sm space-y-1 rounded-lg border p-3">
+      <b className="block">{String(m.d.poll.q)}</b>
+      {options.map((o, i) => {
+        const mine = !!get(s, `x.${S.me}.${m.id}.poll:${i}`);
+        return (
+          <button key={i} type="button" onClick={() => vote(i)} className={cn('relative block w-full overflow-hidden rounded-md border px-2 py-1 text-left', mine && 'border-primary')}>
+            <span className="absolute inset-y-0 left-0 bg-primary/20" style={{ width: total ? (count(i) / total) * 100 + '%' : 0 }} />
+            <span className="relative flex justify-between gap-2"><span>{String(o)}</span><span>{count(i)}</span></span>
+          </button>
+        );
+      })}
+      <span className="text-xs text-muted-foreground">{total} {total === 1 ? 'vote' : 'votes'}</span>
+    </div>
+  );
+}
+const remindIn = (m, s, minutes) => {
+  saveLocal('reminders', [...S.reminders, { at: Date.now() + minutes * 60000, text: `${person(m.by, s).name}: ${(m.d.text || 'a message').slice(0, 80)}` }]);
+  toast('Reminder set. It shows while Dua is open.');
+};
 
 function Message({ m, s, grouped, onReply, onEdit }) {
   const d = m.d, mine = m.by === S.me, mod = !isDM(s) && rank(s, S.me) >= 1;
@@ -62,6 +95,11 @@ function Message({ m, s, grouped, onReply, onEdit }) {
   const pin = () => put(s, 'pin', { msg: m.id, c: d.c, t: Date.now() }, 'p.' + m.id, pinned);
   const remove = () => confirmAction('Delete message?', 'It is removed for everyone who syncs with you.', () => put(s, 'msg', { c: d.c, t: d.t }, m.id, true));
   const canDelete = mine || (mod && rank(s, S.me) > rank(s, m.by));
+  const saved = S.saved.some((x) => x.s === s && x.id === m.id);
+  const keep = () => saveLocal('saved', saved ? S.saved.filter((x) => x.s !== s || x.id !== m.id) : [...S.saved, { s, id: m.id }]);
+  const sticker = d.sticker && get(s, d.sticker);
+  const [revealed, setRevealed] = useState(false);
+  const hidden = automodded(s, m) && !revealed;
   const Act = ({ label, icon: Icon, onClick }) => <Button variant="ghost" size="icon-xs" aria-label={label} title={label} onClick={onClick}><Icon /></Button>;
   return (
     <ContextMenu>
@@ -71,9 +109,12 @@ function Message({ m, s, grouped, onReply, onEdit }) {
           <div className="min-w-0 flex-1 text-sm">
             {!grouped && <div className="flex items-baseline gap-2"><span className="font-semibold">{person(m.by, s).name}</span><span className="text-xs text-muted-foreground">{new Date(d.t).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</span></div>}
             {d.reply && <div className="truncate border-l-2 pl-2 text-xs text-muted-foreground">{quoted ? `${person(quoted.by, s).name}: ${quoted.d.text || quoted.d.file?.name}` : 'Original message removed'}</div>}
-            {d.text && <div className="whitespace-pre-wrap break-words">{rich(d.text)}{d.edited && <span className="ml-1 text-[10px] text-muted-foreground">(edited)</span>}{pinned && <Pin className="ml-1 inline size-3 text-muted-foreground" />}</div>}
-            {d.file && <div className="mt-1"><Attachment file={d.file} s={s} /></div>}
-            {pref('reactions') && <div className="flex flex-wrap gap-1">{Object.entries(reactionsOf(s, m.id)).map(([e, who]) => <Button key={e} size="xs" variant={who.includes(S.me) ? 'secondary' : 'outline'} className="mt-1 rounded-full" title={who.map((u) => person(u, s).name).join(', ')} onClick={() => toggleReact(s, m.id, e)}>{e} {who.length}</Button>)}</div>}
+            {hidden && <button type="button" data-automod className="text-xs italic text-muted-foreground" onClick={() => setRevealed(mine || mod)}>Hidden by AutoMod{(mine || mod) && ', tap to show'}</button>}
+            {d.poll && !hidden && <Poll m={m} s={s} />}
+            {sticker && <div data-sent-sticker><MediaImage file={sticker.d.file} s={s} alt={sticker.d.name} className="size-40 object-contain" /></div>}
+            {d.text && !hidden && <div className="whitespace-pre-wrap break-words">{rich(d.text, s)}{d.edited && <span className="ml-1 text-[10px] text-muted-foreground">(edited)</span>}{pinned && <Pin className="ml-1 inline size-3 text-muted-foreground" />}</div>}
+            {d.file && !hidden && <div className="mt-1"><Attachment file={d.file} s={s} /></div>}
+            {pref('reactions') && <div className="flex flex-wrap gap-1">{Object.entries(reactionsOf(s, m.id)).map(([e, who]) => <Button key={e} size="xs" variant={who.includes(S.me) ? 'secondary' : 'outline'} className="mt-1 rounded-full" title={who.map((u) => person(u, s).name).join(', ')} onClick={() => toggleReact(s, m.id, e)}>{/^:\w+:$/.test(e) && findEmoji(s, e.slice(1, -1)) ? <MediaImage file={findEmoji(s, e.slice(1, -1)).d.file} s={s} alt={e} className="size-4" /> : e} {who.length}</Button>)}</div>}
           </div>
           <div className="absolute -top-3 right-4 z-10 hidden rounded-md border bg-popover p-0.5 group-hover:flex group-focus-within:flex">
             {QUICK.slice(0, 3).map((e) => <Button key={e} variant="ghost" size="icon-xs" onClick={() => toggleReact(s, m.id, e)}>{e}</Button>)}
@@ -88,6 +129,10 @@ function Message({ m, s, grouped, onReply, onEdit }) {
         <div className="flex">{QUICK.map((e) => <ContextMenuItem key={e} onClick={() => toggleReact(s, m.id, e)}>{e}</ContextMenuItem>)}</div>
         <ContextMenuSeparator />
         <ContextMenuItem onClick={() => onReply(m)}><Reply />Reply</ContextMenuItem>
+        {expressions(s, 'emoji').length > 0 && <ContextMenuSub><ContextMenuSubTrigger>React with server emoji</ContextMenuSubTrigger><ContextMenuSubContent className="max-h-64 overflow-auto">{expressions(s, 'emoji').map((e) => <ContextMenuItem key={e.id} onClick={() => toggleReact(s, m.id, `:${e.d.name}:`)}><MediaImage file={e.d.file} s={s} alt={e.d.name} className="size-5" />{e.d.name}</ContextMenuItem>)}</ContextMenuSubContent></ContextMenuSub>}
+        <ContextMenuItem onClick={keep}><Bookmark />{saved ? 'Unsave' : 'Save'}</ContextMenuItem>
+        <ContextMenuSub><ContextMenuSubTrigger><Clock />Remind me</ContextMenuSubTrigger><ContextMenuSubContent>{[[10, 'In 10 minutes'], [60, 'In 1 hour'], [1440, 'Tomorrow']].map(([n, l]) => <ContextMenuItem key={n} onClick={() => remindIn(m, s, n)}>{l}</ContextMenuItem>)}</ContextMenuSubContent></ContextMenuSub>
+        {d.text && !isDM(s) && <ContextMenuSub><ContextMenuSubTrigger><Forward />Forward to</ContextMenuSubTrigger><ContextMenuSubContent className="max-h-64 overflow-auto">{list(s, 'channel').filter((x) => x.d.kind === 'text' && x.id !== d.c).map((x) => <ContextMenuItem key={x.id} onClick={() => sendMessage(s, x.id, `> ${d.text.replace(/\n/g, '\n> ')}\nForwarded from ${person(m.by, s).name}`)}>{x.d.name}</ContextMenuItem>)}</ContextMenuSubContent></ContextMenuSub>}
         {mine && <ContextMenuItem onClick={() => onEdit(m)}><Pencil />Edit</ContextMenuItem>}
         {(mod || isDM(s)) && <ContextMenuItem onClick={pin}><Pin />{pinned ? 'Unpin' : 'Pin'}</ContextMenuItem>}
         {d.text && <ContextMenuItem onClick={() => navigator.clipboard.writeText(d.text).then(() => toast('Copied'))}>Copy text</ContextMenuItem>}
@@ -112,6 +157,10 @@ export default function Chat({ s, c }) {
   const key = s + '|' + c;
   const [text, setText] = useState(drafts.get(key) || ''), [reply, setReply] = useState(null), [editing, setEditing] = useState(null), [rec, setRec] = useState(null);
   const box = useRef(null), file = useRef(null), input = useRef(null), atEnd = useRef(true), lastTyping = useRef(0);
+  const channel = isDM(s) ? null : get(s, c), server = isDM(s) ? {} : cfg(s), staff = !isDM(s) && rank(s, S.me) >= 1;
+  const mayPost = !channel?.d.readOnly || staff;
+  const mustAccept = !!server.rules && !staff && S.accepted[s] !== server.rules;
+  const mayFile = isDM(s) || can(s, 'files');
   const msgs = list(s, 'msg').filter((m) => (isDM(s) || m.d.c === c) && !isBlocked(m.by));
   const change = (t) => { setText(t); drafts.set(key, t); };
   const stick = () => { if (atEnd.current && box.current) box.current.scrollTop = box.current.scrollHeight; };
@@ -122,11 +171,13 @@ export default function Chat({ s, c }) {
   const submit = () => {
     const t = text.trim();
     if (!t) return;
+    const last = msgs.filter((m) => m.by === S.me).at(-1);
+    if (!editing && !staff && channel?.d.slow > 0 && last && Date.now() - last.d.t < channel.d.slow * 1000) return toast(`Slow mode: wait ${Math.ceil(channel.d.slow - (Date.now() - last.d.t) / 1000)} seconds`);
     if (editing) { const m = get(s, editing); if (m) put(s, 'msg', { ...m.d, text: emojify(t), edited: true }, editing); }
     else sendMessage(s, c, emojify(t), { reply });
     change(''); setReply(null); setEditing(null); atEnd.current = true;
   };
-  const upload = (files) => [...files].forEach((f) => sendMessage(s, c, '', { file: f }));
+  const upload = (files) => mayFile && mayPost && !mustAccept && [...files].forEach((f) => sendMessage(s, c, '', { file: f }));
   const voice = async () => {
     if (rec) return rec.stop();
     try {
@@ -140,7 +191,8 @@ export default function Chat({ s, c }) {
   const name = isDM(s) ? '@' + person(dmPeer(s)).name : '#' + (get(s, c)?.d.name || '');
   return (
     <div className="flex h-full min-h-0 flex-col" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); upload(e.dataTransfer.files); }}>
-      <div id="msgs" ref={box} className="min-h-0 flex-1 overflow-auto py-3" onScroll={(e) => { const b = e.currentTarget; atEnd.current = b.scrollHeight - b.scrollTop - b.clientHeight < 80; }} onLoadCapture={stick}>
+      {channel?.d.topic && <div id="topic" className="shrink-0 truncate border-b px-4 py-1.5 text-xs text-muted-foreground">{channel.d.topic}</div>}
+      <div id="msgs" ref={box} className="min-h-0 flex-1 overflow-auto bg-cover bg-center py-3" style={server.wallpaper?.startsWith('data:image/') && pref('serverThemes') ? { backgroundImage: `linear-gradient(color-mix(in oklab, var(--background) 82%, transparent), color-mix(in oklab, var(--background) 82%, transparent)), url("${server.wallpaper}")` } : undefined} onScroll={(e) => { const b = e.currentTarget; atEnd.current = b.scrollHeight - b.scrollTop - b.clientHeight < 80; }} onLoadCapture={stick}>
         {!msgs.length && (
           <div className="space-y-2 px-4 py-6">
             <h2 className="text-3xl font-semibold">{name}</h2>
@@ -148,26 +200,31 @@ export default function Chat({ s, c }) {
             {!isDM(s) && <Button size="sm" variant="secondary" onClick={() => openDialog('invite', s)}><UserPlus />Invite people</Button>}
           </div>
         )}
+        {server.welcome && c === 'c.general' && list(s, 'member').filter((r) => r.d.joined).sort((a, b) => a.d.joined - b.d.joined).map((r) => <div key={r.id} data-joined className="px-4 py-0.5 text-xs text-muted-foreground"><b className="text-foreground">{person(r.by, s).name}</b> {String(server.welcomeText || 'joined the server. Say hello!')}</div>)}
         {msgs.map((m, i) => <Message key={m.id} m={m} s={s} grouped={i > 0 && msgs[i - 1].by === m.by && m.d.t - msgs[i - 1].d.t < 300000 && !m.d.reply}
           onReply={(x) => { setReply(x.id); input.current.focus(); }} onEdit={(x) => { setEditing(x.id); change(x.d.text || ''); input.current.focus(); }} />)}
       </div>
       <div className="px-4 pb-3">
-        {suggestions.length > 0 && <div className="mb-1 flex flex-wrap gap-1">{suggestions.map((u) => <Button key={u} size="xs" variant="secondary" onClick={() => { change(text.replace(/@[\p{L}\p{N}_]*$/u, '@' + person(u, s).name + ' ')); input.current.focus(); }}>@{person(u, s).name}</Button>)}</div>}
+        {suggestions.length > 0 && <div className="mb-1 flex flex-wrap gap-1">{suggestions.map((u) => <Button key={u} size="xs" variant="secondary" onClick={() => { change(text.replace(/@[\p{L}\p{N}_]*$/u, '@' + person(u, s).name + ' ')); input.current?.focus(); }}>@{person(u, s).name}</Button>)}</div>}
         {(replying || editing) && <div className="flex items-center gap-2 text-xs text-muted-foreground">{editing ? 'Editing message' : `Replying to ${person(replying.by, s).name}`}<Button variant="ghost" size="icon-xs" aria-label="Cancel" onClick={() => { setReply(null); setEditing(null); change(''); }}><X /></Button></div>}
-        <div className="flex items-end gap-1 rounded-xl border bg-card p-1.5">
-          <Button variant="ghost" size="icon-sm" aria-label="Attach file" onClick={() => file.current.click()}><Paperclip /></Button>
+        {mustAccept ? (
+          <div className="space-y-2 rounded-xl border bg-card p-3 text-sm"><b>Server rules</b><p className="max-h-32 overflow-auto whitespace-pre-wrap">{server.rules}</p><Button size="sm" id="accept-rules" onClick={() => saveLocal('accepted', { ...S.accepted, [s]: server.rules })}><Hand />I agree</Button></div>
+        ) : !mayPost ? <div id="readonly" className="rounded-xl border bg-card p-3 text-sm text-muted-foreground">Only moderators can post in this channel.</div> : <div className="flex items-end gap-1 rounded-xl border bg-card p-1.5">
+          {mayFile && <Button variant="ghost" size="icon-sm" aria-label="Attach file" onClick={() => file.current.click()}><Paperclip /></Button>}
+          <PollButton s={s} c={c} />
           <Textarea id="text" ref={input} rows={1} maxLength={4000} placeholder={`Message ${name}`} value={text} className="max-h-40 min-h-8 resize-none border-0 bg-transparent py-1.5 shadow-none focus-visible:ring-0 dark:bg-transparent"
             onChange={(e) => { change(e.target.value); if (Date.now() - lastTyping.current > 2000) { lastTyping.current = Date.now(); typing(s, c); } }}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } if (e.key === 'Escape') { setReply(null); setEditing(null); } }}
             onPaste={(e) => upload(e.clipboardData.files)} />
           <Popover>
             <PopoverTrigger asChild><Button variant="ghost" size="icon-sm" aria-label="Emoji"><SmilePlus /></Button></PopoverTrigger>
-            <PopoverContent align="end" className="flex w-72 flex-wrap gap-0.5 p-2">{EMOJI.map((e) => <Button key={e} variant="ghost" size="icon-sm" onClick={() => change(text + e)}>{e}</Button>)}</PopoverContent>
+            <PopoverContent align="end" className="flex max-h-72 w-72 flex-wrap gap-0.5 overflow-auto p-2">{expressions(s, 'emoji').map((e) => <Button key={e.id} variant="ghost" size="icon-sm" data-emoji={e.d.name} onClick={() => change(text + `:${e.d.name}:`)}><MediaImage file={e.d.file} s={s} alt={e.d.name} className="size-5" /></Button>)}{EMOJI.map((e) => <Button key={e} variant="ghost" size="icon-sm" onClick={() => change(text + e)}>{e}</Button>)}</PopoverContent>
           </Popover>
+          {!isDM(s) && <StickerButton s={s} c={c} />}
           <Button id="voice-msg" variant={rec ? 'destructive' : 'ghost'} size="icon-sm" aria-label="Voice message" onClick={voice}><Mic /></Button>
           {pref('sendButton') && <Button size="icon-sm" aria-label="Send" onClick={submit}><Send /></Button>}
           <input id="file" ref={file} type="file" multiple hidden onChange={(e) => { upload(e.target.files); e.target.value = ''; }} />
-        </div>
+        </div>}
         <div className="h-4 text-xs text-muted-foreground">{who.length > 0 && `${who.join(', ')} ${who.length > 1 ? 'are' : 'is'} typing…`}</div>
       </div>
     </div>

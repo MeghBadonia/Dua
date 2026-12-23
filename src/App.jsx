@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Hash, Volume2, Pin, Users, Search, Plus, AtSign, ShieldCheck } from 'lucide-react';
+import { Hash, Volume2, Pin, Users, Search, Plus, AtSign, ShieldCheck, Bookmark } from 'lucide-react';
+import { Saved } from '@/views/Extras';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { SidebarProvider, SidebarInset, SidebarTrigger } from '@/components/ui/sidebar';
@@ -58,12 +59,21 @@ function SearchPalette({ open: shown, onOpenChange }) {
 
 function Workspace() {
   const mobile = useIsMobile();
-  const [members, setMembers] = useState(true), [sheet, setSheet] = useState(false), [search, setSearch] = useState(false), [pins, setPins] = useState(false);
+  const [members, setMembers] = useState(true), [sheet, setSheet] = useState(false), [search, setSearch] = useState(false), [pins, setPins] = useState(false), [saved, setSaved] = useState(false);
   const { s, c } = S.view;
   const dm = isDM(s), home = s === 'home', inServer = !!s && !dm && !home;
   const badge = engine.pref('badge') ? engine.pings() : 0;
   useEffect(() => { document.title = badge ? `(${badge}) Dua` : 'Dua'; }, [badge]);
   const channel = inServer ? get(s, c) || list(s, 'channel').find((x) => x.d.kind === 'text') : null;
+  const theme = inServer && engine.pref('serverThemes') ? engine.hexColor(engine.cfg(s).accent) : undefined;
+  useEffect(() => {
+    const style = document.documentElement.style;
+    if (!theme) return;
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(theme.slice(i, i + 2), 16));
+    style.setProperty('--primary', theme);
+    style.setProperty('--primary-foreground', 0.299 * r + 0.587 * g + 0.114 * b > 140 ? '#151515' : '#ffffff');
+    return () => { style.removeProperty('--primary'); style.removeProperty('--primary-foreground'); };
+  }, [theme]);
   const channelId = dm ? (dmPeer(s) ? 'dm' : undefined) : channel?.id;
   const voice = channel?.d.kind === 'voice';
   useEffect(() => {
@@ -84,6 +94,7 @@ function Workspace() {
           {dm && dmPeer(s) && <Button variant="ghost" size="icon-sm" aria-label="Verify identity" onClick={() => openProfile(dmPeer(s))}><ShieldCheck className={S.verified[dmPeer(s)] ? 'text-emerald-500' : 'text-muted-foreground'} /></Button>}
           {inServer && <span id="online" className="shrink-0 text-xs text-muted-foreground">{engine.onlineCount(s) + 1} online</span>}
           <span className="flex-1" />
+          <Button variant="ghost" size="icon-sm" aria-label="Saved messages" onClick={() => setSaved(true)}><Bookmark /></Button>
           <Button variant="ghost" size="icon-sm" aria-label="Search" onClick={() => setSearch(true)}><Search /></Button>
           {channelId && <Button variant="ghost" size="icon-sm" aria-label="Pinned messages" onClick={() => setPins(true)}><Pin /></Button>}
           {inServer && <Button variant="ghost" size="icon-sm" aria-label="Members" onClick={() => (mobile ? setSheet(true) : setMembers(!members))}><Users /></Button>}
@@ -104,6 +115,7 @@ function Workspace() {
       </SidebarInset>
       <Sheet open={sheet} onOpenChange={setSheet}><SheetContent className="w-72"><SheetHeader><SheetTitle>Members</SheetTitle></SheetHeader><div className="overflow-auto px-2">{inServer && <Members s={s} />}</div></SheetContent></Sheet>
       <Sheet open={pins} onOpenChange={setPins}><SheetContent><SheetHeader><SheetTitle>Pinned messages</SheetTitle></SheetHeader>{channelId && <PinList s={s} c={channelId} />}</SheetContent></Sheet>
+      <Sheet open={saved} onOpenChange={setSaved}><SheetContent><SheetHeader><SheetTitle>Saved messages</SheetTitle></SheetHeader><Saved onOpen={() => setSaved(false)} /></SheetContent></Sheet>
       <SearchPalette open={search} onOpenChange={setSearch} />
       {engine.remoteAudio().map((a) => <Speaker key={a.key} stream={a.stream} muted={S.voice?.deaf} volume={a.volume} />)}
       <Dialogs />

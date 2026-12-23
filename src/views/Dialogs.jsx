@@ -4,13 +4,16 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import Settings from '@/views/Settings';
+import ServerSettings from '@/views/ServerSettings';
+import { Events } from '@/views/Extras';
+import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import * as vault from '@/lib/vault';
-import { put, createServer, joinServer, inviteLink, serverOf, open, pref } from '@/lib/engine';
+import { get, list, put, createServer, joinServer, inviteLink, open, pref } from '@/lib/engine';
 
 // tiny global opener, so any component can show a dialog
 let state = { kind: null }, confirmState = null, refresh = () => {};
@@ -40,29 +43,42 @@ function Invite({ s }) {
     </div>
   );
 }
-function NewChannel({ s, kind: initial = 'text' }) {
-  const [name, setName] = useState(''), [kind, setKind] = useState(initial);
+function ChannelForm({ s, kind: initial = 'text', channel }) {
+  const old = channel ? get(s, channel)?.d : null;
+  const [f, setF] = useState({ name: '', kind: initial, cat: '', icon: '', topic: '', readOnly: false, slow: 0, limit: 0, ...old });
+  const bind = (k) => ({ value: f[k], onChange: (e) => setF({ ...f, [k]: e.target.value }) });
   const submit = async (e) => {
     e.preventDefault();
-    if (!name.trim()) return;
-    const id = 'c.' + vault.uid(6);
-    await put(s, 'channel', { name: name.trim(), kind, t: Date.now() }, id);
-    if (kind === 'text') open(s, id);
+    if (!f.name.trim()) return;
+    const id = channel || 'c.' + vault.uid(6);
+    await put(s, 'channel', { ...f, name: f.name.trim(), cat: f.cat.trim(), slow: +f.slow || 0, limit: +f.limit || 0, t: old?.t || Date.now() }, id);
+    if (f.kind === 'text') open(s, id);
     close();
+  };
+  const move = async (step) => {
+    const same = list(s, 'channel').filter((c) => c.d.kind === f.kind && (c.d.cat || '') === (old.cat || '')).sort((a, b) => a.d.t - b.d.t), i = same.findIndex((c) => c.id === channel), other = same[i + step];
+    if (!other) return;
+    await put(s, 'channel', { ...old, t: other.d.t }, channel); await put(s, 'channel', { ...other.d, t: old.t }, other.id);
+    toast('Moved');
   };
   return (
     <form className="space-y-3" onSubmit={submit}>
-      <Field label="Name"><Input id="channel-name" maxLength={30} value={name} onChange={(e) => setName(e.target.value)} /></Field>
-      <Field label="Type"><NativeSelect className="w-full" value={kind} onChange={(e) => setKind(e.target.value)}><NativeSelectOption value="text">Text</NativeSelectOption><NativeSelectOption value="voice">Voice and video</NativeSelectOption></NativeSelect></Field>
-      <Button type="submit" id="create-channel" className="w-full">Create channel</Button>
+      <Field label="Name"><Input id="channel-name" maxLength={30} {...bind('name')} /></Field>
+      {!channel && <Field label="Type"><NativeSelect className="w-full" {...bind('kind')}><NativeSelectOption value="text">Text</NativeSelectOption><NativeSelectOption value="voice">Voice and video</NativeSelectOption></NativeSelect></Field>}
+      <div className="flex gap-2"><div className="flex-1"><Field label="Category (optional)"><Input id="channel-cat" maxLength={30} {...bind('cat')} /></Field></div><Field label="Emoji icon"><Input className="w-24" maxLength={4} {...bind('icon')} /></Field></div>
+      {f.kind === 'text' ? (
+        <>
+          <Field label="Topic"><Input id="channel-topic" maxLength={150} {...bind('topic')} /></Field>
+          <label className="flex items-center justify-between text-sm">Only moderators can post<Switch id="channel-readonly" checked={!!f.readOnly} onCheckedChange={(v) => setF({ ...f, readOnly: v })} /></label>
+          <Field label="Slow mode, seconds between messages"><Input type="number" min="0" max="3600" {...bind('slow')} /></Field>
+        </>
+      ) : <Field label="Member limit (0 for none)"><Input type="number" min="0" max="50" {...bind('limit')} /></Field>}
+      {channel && <div className="flex gap-2"><Button type="button" variant="secondary" size="sm" onClick={() => move(-1)}>Move up</Button><Button type="button" variant="secondary" size="sm" onClick={() => move(1)}>Move down</Button></div>}
+      <Button type="submit" id="create-channel" className="w-full">{channel ? 'Save channel' : 'Create channel'}</Button>
     </form>
   );
 }
-function ServerName({ s }) {
-  const [name, setName] = useState(serverOf(s)?.n || '');
-  return <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (name.trim()) { put(s, 'server', { name: name.trim() }, 'meta'); close(); } }}><Field label="Server name"><Input maxLength={40} value={name} onChange={(e) => setName(e.target.value)} /></Field><Button type="submit" className="w-full">Save</Button></form>;
-}
-const TITLES = { add: ['Add a server', 'Start your own or join one.'], invite: ['Invite people', ''], channel: ['Create channel', ''], server: ['Server settings', ''] };
+const TITLES = { add: ['Add a server', 'Start your own or join one.'], invite: ['Invite people', ''], channel: ['Create channel', ''], editChannel: ['Channel settings', ''], events: ['Events', ''] };
 export function Dialogs() {
   const [, setTick] = useState(0);
   refresh = () => setTick((n) => n + 1);
@@ -70,16 +86,18 @@ export function Dialogs() {
   const { kind, s, extra } = state, [title, description] = TITLES[kind] || ['', ''];
   return (
     <>
-      <Dialog open={!!kind && kind !== 'settings'} onOpenChange={(o) => !o && close()}>
+      <Dialog open={!!kind && kind !== 'settings' && kind !== 'server'} onOpenChange={(o) => !o && close()}>
         <DialogContent className="max-h-[90dvh] overflow-auto" aria-describedby={undefined}>
           <DialogHeader><DialogTitle>{title}</DialogTitle>{description && <DialogDescription>{description}</DialogDescription>}</DialogHeader>
           {kind === 'add' && <AddServer />}
           {kind === 'invite' && <Invite s={s} />}
-          {kind === 'channel' && <NewChannel s={s} kind={extra} />}
-          {kind === 'server' && <ServerName s={s} />}
+          {kind === 'channel' && <ChannelForm s={s} kind={extra} />}
+          {kind === 'editChannel' && <ChannelForm key={extra} s={s} channel={extra} />}
+          {kind === 'events' && <Events s={s} />}
         </DialogContent>
       </Dialog>
       {kind === 'settings' && <Settings initial={extra} onClose={close} />}
+      {kind === 'server' && <ServerSettings s={s} initial={extra} onClose={close} />}
       <AlertDialog open={!!confirmState} onOpenChange={(o) => { if (!o) { confirmState = null; refresh(); } }}>
         <AlertDialogContent>
           <AlertDialogHeader><AlertDialogTitle>{confirmState?.title}</AlertDialogTitle><AlertDialogDescription>{confirmState?.text}</AlertDialogDescription></AlertDialogHeader>
