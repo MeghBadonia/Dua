@@ -1,14 +1,15 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { FileMeta, Rec, ServerData } from '@/lib/types';
 import { toast } from 'sonner';
-import { SmilePlus, Reply, Pencil, Trash2, Pin, Paperclip, Send, Mic, X, FileIcon, UserPlus, Bookmark, Clock, Forward, Hand, type LucideIcon } from 'lucide-react';
+import { SmilePlus, Reply, Pencil, Trash2, Pin, Paperclip, Send, Mic, X, FileIcon, UserPlus, Bookmark, Clock, Forward, Hand, SquareCheck, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger, ContextMenuSub, ContextMenuSubTrigger, ContextMenuSubContent } from '@/components/ui/context-menu';
 import { cn } from '@/lib/utils';
-import { S, get, list, put, rank, isDM, dmPeer, person, members, markRead, mentions, typing, typers, sendMessage, fileURL, safeMime, pref, isBlocked, cfg, can, findEmoji, expressions, automodded, saveLocal } from '@/lib/engine';
+import { S, get, list, put, rank, isDM, dmPeer, person, members, markRead, mentions, typing, typers, sendMessage, fileURL, safeMime, pref, isBlocked, cfg, can, findEmoji, expressions, automodded, saveLocal, putItem } from '@/lib/engine';
+import { command, COMMANDS } from '@/lib/commands';
 import { MediaImage, StickerButton, PollButton } from '@/views/Extras';
 import Person from '@/views/Person';
 import UserMenu from '@/views/UserMenu';
@@ -25,7 +26,7 @@ function Spoiler({ children }: { children: ReactNode }) {
 const SMILES: Record<string, string> = { ':)': '🙂', ':-)': '🙂', ':(': '🙁', ':D': '😄', ';)': '😉', ':P': '😛', '<3': '❤️', ':O': '😮' };
 const emojify = (t: string) => (pref('emoticons') && !t.includes('`') ? t.replace(/(^|\s)(:-\)|:\)|:\(|:D|;\)|:P|<3|:O)(?=\s|$)/g, (_, a: string, e: string) => a + SMILES[e]) : t);
 
-function rich(text: string, s: string) {
+export function rich(text: string, s: string) {
   return text.split(/(```[\s\S]+?```|`[^`\n]+`|\*\*[^*]+\*\*|\*[^*\n]+\*|~~[^~]+~~|\|\|[^|]+\|\||https?:\/\/\S+|@[\p{L}\p{N}_]+|:[a-zA-Z0-9_]{1,32}:|^> .*(?:\n|$)|^#{1,3} .*(?:\n|$))/gmu).filter(Boolean).map((t, i) => {
     if (t.startsWith('```') && t.endsWith('```') && t.length > 6) return <pre key={i} className="my-1 overflow-x-auto rounded-md border bg-muted p-2 font-mono text-xs">{t.slice(3, -3).trim()}</pre>;
     if (/^`.+`$/.test(t)) return <code key={i} className="rounded bg-muted px-1 py-0.5 font-mono text-xs">{t.slice(1, -1)}</code>;
@@ -42,7 +43,7 @@ function rich(text: string, s: string) {
   });
 }
 
-function Attachment({ file, s }: { file: FileMeta; s: string }) {
+export function Attachment({ file, s }: { file: FileMeta; s: string }) {
   const [url, setUrl] = useState<string | null>(null), rev = S.filesRev; // rev changes when a file arrives
   useEffect(() => { let live = true; fileURL(file, s).then((u) => live && setUrl(u)); return () => { live = false; }; }, [file, s, rev]);
   if (!pref('media')) return <Badge variant="outline">{file.name} (media hidden in settings)</Badge>;
@@ -143,6 +144,7 @@ function Message({ m, s, grouped, onReply, onEdit }: { m: Rec<'msg'>; s: string;
         <ContextMenuItem onClick={keep}><Bookmark />{saved ? 'Unsave' : 'Save'}</ContextMenuItem>
         <ContextMenuSub><ContextMenuSubTrigger><Clock />Remind me</ContextMenuSubTrigger><ContextMenuSubContent>{([[10, 'In 10 minutes'], [60, 'In 1 hour'], [1440, 'Tomorrow']] as const).map(([n, l]) => <ContextMenuItem key={n} onClick={() => remindIn(m, s, n)}>{l}</ContextMenuItem>)}</ContextMenuSubContent></ContextMenuSub>
         {d.text && !isDM(s) && <ContextMenuSub><ContextMenuSubTrigger><Forward />Forward to</ContextMenuSubTrigger><ContextMenuSubContent className="max-h-64 overflow-auto">{list(s, 'channel').filter((x) => x.d.kind === 'text' && x.id !== d.c).map((x) => <ContextMenuItem key={x.id} onClick={() => sendMessage(s, x.id, `> ${(d.text ?? '').replace(/\n/g, '\n> ')}\nForwarded from ${person(m.by, s).name}`)}>{x.d.name}</ContextMenuItem>)}</ContextMenuSubContent></ContextMenuSub>}
+        {d.text && <ContextMenuItem onClick={() => putItem(isDM(s) ? 'me' : s, 'task', { title: (d.text ?? '').slice(0, 200), col: 'todo', ord: Date.now() }).then((id) => id && toast('Added to Tasks'))}><SquareCheck />Make a task</ContextMenuItem>}
         {mine && <ContextMenuItem onClick={() => onEdit(m)}><Pencil />Edit</ContextMenuItem>}
         {(mod || isDM(s)) && <ContextMenuItem onClick={pin}><Pin />{pinned ? 'Unpin' : 'Pin'}</ContextMenuItem>}
         {d.text && <ContextMenuItem onClick={() => navigator.clipboard.writeText(d.text ?? '').then(() => toast('Copied'))}>Copy text</ContextMenuItem>}
@@ -188,18 +190,30 @@ export default function Chat({ s, c }: { s: string; c: string }) {
     const last = msgs.filter((m) => m.by === S.me).at(-1), slow = channel?.d.slow ?? 0;
     if (!editing && !staff && slow > 0 && last && Date.now() - last.d.t < slow * 1000) { toast(`Slow mode: wait ${Math.ceil(slow - (Date.now() - last.d.t) / 1000)} seconds`); return; }
     if (editing) { const m = get(s, 'msg', editing); if (m) put(s, 'msg', { ...m.d, text: emojify(t), edited: true }, editing); }
-    else sendMessage(s, c, emojify(t), { reply });
+    else {
+      const out = command(t, isDM(s) ? 'me' : s);
+      if (out === null) { toast.error('There’s no command like that. Type / to see them.'); return; }
+      if (out) sendMessage(s, c, emojify(out), { reply });
+    }
     change(''); setReply(null); setEditing(null); atEnd.current = true;
   };
   const upload = (files: FileList | null) => { if (files && mayFile && mayPost && !mustAccept) [...files].forEach((f) => sendMessage(s, c, '', { file: f })); };
+  // leaving the chat while recording switches the mic off and throws the recording away
+  const recording = useRef<MediaRecorder | null>(null), here = useRef(true), asking = useRef(false);
+  useEffect(() => { here.current = true; return () => { here.current = false; if (recording.current?.state === 'recording') recording.current.stop(); }; }, []);
   const voice = async () => {
     if (rec) { rec.stop(); return; }
+    if (asking.current) return;
+    asking.current = true;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true }), parts: Blob[] = [], r = new MediaRecorder(stream);
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true }), parts: Blob[] = [];
+      if (!here.current) { stream.getTracks().forEach((t) => t.stop()); return; }
+      const r = new MediaRecorder(stream);
+      recording.current = r;
       r.ondataavailable = (e) => parts.push(e.data);
-      r.onstop = () => { stream.getTracks().forEach((t) => t.stop()); setRec(null); sendMessage(s, c, '', { file: new File(parts, 'voice-message.webm', { type: r.mimeType }) }); };
+      r.onstop = () => { stream.getTracks().forEach((t) => t.stop()); recording.current = null; if (!here.current) return; setRec(null); sendMessage(s, c, '', { file: new File(parts, 'voice-message.webm', { type: r.mimeType }) }); };
       r.start(); setRec(r); toast('Recording. Press the mic again to send.');
-    } catch { toast.error('Microphone not available'); }
+    } catch { toast.error('Microphone not available'); } finally { asking.current = false; }
   };
   const replying = reply ? get(s, 'msg', reply) : null;
   const name = isDM(s) ? '@' + person(dmPeer(s)).name : '#' + (channel?.d.name || '');
@@ -230,7 +244,8 @@ export default function Chat({ s, c }: { s: string; c: string }) {
       </div>
       <div className="px-4 pb-3">
         {suggestions.length > 0 && <div className="mb-1 flex flex-wrap gap-1">{suggestions.map((u) => <Button key={u} size="xs" variant="secondary" onClick={() => { change(text.replace(/@[\p{L}\p{N}_]*$/u, '@' + person(u, s).name + ' ')); input.current?.focus(); }}>@{person(u, s).name}</Button>)}</div>}
-        {(replying || editing) && <div className="flex items-center gap-2 text-xs text-muted-foreground">{editing ? 'Editing message' : `Replying to ${replying ? person(replying.by, s).name : 'a removed message'}`}<Button variant="ghost" size="icon-xs" aria-label="Cancel" onClick={() => { setReply(null); setEditing(null); change(''); }}><X /></Button></div>}
+        {/^\/\w*$/.test(text) && !editing && <div id="commands" className="mb-1 overflow-hidden rounded-md border bg-popover p-1">{COMMANDS.filter((x) => x.name.startsWith(text.slice(1))).map((x) => <button key={x.name} type="button" className="flex w-full gap-3 rounded px-2 py-1 text-left text-sm hover:bg-muted" onClick={() => { change(`/${x.name} `); input.current?.focus(); }}><b className="w-16">/{x.name}</b><span className="text-muted-foreground">{x.does}</span></button>)}</div>}
+        {(replying || editing) && <div className="flex items-center gap-2 text-xs text-muted-foreground">{editing ? 'Editing message' : `Replying to ${replying ? person(replying.by, s).name : 'a removed message'}`}<Button variant="ghost" size="icon-xs" aria-label="Cancel" onClick={() => { setReply(null); if (editing) { setEditing(null); change(''); } }}><X /></Button></div>}
         {mustAccept ? (
           <div className="space-y-2 rounded-xl border bg-card p-3 text-sm"><b>Server rules</b><p className="max-h-32 overflow-auto whitespace-pre-wrap">{server.rules}</p><Button size="sm" id="accept-rules" onClick={() => saveLocal('accepted', { ...S.accepted, [s]: server.rules ?? '' })}><Hand />I agree</Button></div>
         ) : !mayPost ? <div id="readonly" className="rounded-xl border bg-card p-3 text-sm text-muted-foreground">Only moderators can post in this channel.</div> : <div className="flex flex-wrap items-end gap-1 rounded-xl border bg-card p-1.5 sm:flex-nowrap">

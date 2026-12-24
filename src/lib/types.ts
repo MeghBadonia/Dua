@@ -1,4 +1,5 @@
 /* The shapes that travel between devices. records.ts checks incoming data against these at runtime. */
+import type { App, ItemMap } from './items';
 export type Permission = 'files' | 'sounds' | 'expressions' | 'events';
 export type ExpressionType = 'emoji' | 'sticker' | 'sound';
 export type ChannelKind = 'text' | 'voice';
@@ -31,6 +32,7 @@ export interface DataMap {
   pin: { msg: string; c?: string; t?: number };
   react: { msg: string; e: string; t?: number };
   friend: { t?: number };
+  item: { app: string; t: number; data: object; file?: FileMeta };
 }
 export type RecType = keyof DataMap;
 
@@ -40,8 +42,11 @@ export interface Rec<T extends RecType> extends UnsignedRec<T> {
   pub: PublicKey;
   sig: string;
   author?: string; // who first created it; kept on this device only
+  seen?: number; // when this device first learned of it; kept on this device only
 }
 export type AnyRec = { [T in RecType]: Rec<T> }[RecType];
+
+export type Item<A extends App> = Omit<Rec<'item'>, 'd'> & { d: { app: A; t: number; data: ItemMap[A]; file?: FileMeta } };
 
 export interface Server { s: string; k: string; o: string; n: string; nick?: string }
 export type Status = Exclude<Presence, 'offline'>; // what you can choose for yourself

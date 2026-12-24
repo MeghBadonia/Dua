@@ -93,3 +93,27 @@ h1, h2, h3, [data-slot='dialog-title'] { font-family: var(--font-display); lette
 .mesh-line { stroke: var(--primary); stroke-width: 1.5; stroke-opacity: 0.45; stroke-dasharray: 1; animation: mesh-draw 1.1s ease-out 0.15s backwards; }
 @keyframes mesh-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @media (prefers-reduced-motion: reduce) { .mesh-line { animation: none; } }
+
+html { color-scheme: dark; }
+html[data-theme='light'] { color-scheme: light; }
+
+/* Indigo, the default theme: printed ink on dyed cloth */
+html[data-theme='indigo'] {
+  --background: #232c5e; --foreground: #fdf3dc; --card: #2c3670; --card-foreground: #fdf3dc; --popover: #1c2450; --popover-foreground: #fdf3dc;
+  --secondary: #36427f; --secondary-foreground: #fdf3dc; --muted: #303b77; --muted-foreground: #b9bfe0; --accent: #3c488a; --accent-foreground: #fdf3dc;
+  --destructive: #ff8f7a; --border: rgb(253 243 220 / 13%); --input: rgb(253 243 220 / 22%);
+  --sidebar: #1b2249; --sidebar-foreground: #f4ead3; --sidebar-accent: #2c3670; --sidebar-accent-foreground: #fdf3dc; --sidebar-border: rgb(253 243 220 / 11%);
+}
+/* Solid danger buttons need a deeper red under white text than danger text does on indigo */
+html[data-theme='indigo'] .bg-destructive { background-color: #c93a25; }
+
+/* A tool on the home page: flat ink inside a paper keyline, like the label on a matchbox */
+.match-label {
+  position: relative; display: flex; flex-direction: column; aspect-ratio: 5 / 6; width: 100%; height: 100%; min-width: 0; padding: 1rem; text-align: left; border-radius: 3px;
+  background: var(--ink); color: var(--paper); outline: 1.5px solid var(--paper); outline-offset: -7px;
+}
+.match-label svg { transition: transform 180ms ease-out; }
+.match-label:hover svg { transform: rotate(-5deg) scale(1.06); }
+.match-label:focus-visible { outline: 3px solid var(--foreground); outline-offset: 2px; }
+@media (max-width: 640px) { .match-label { aspect-ratio: 1; } }
+@media (prefers-reduced-motion: reduce) { .match-label svg { transition: none; } .match-label:hover svg { transform: none; } }

@@ -113,10 +113,11 @@ export async function metaGet<V>(k: string): Promise<V | undefined> {
 }
 export async function saveRecord(k: string, rec: AnyRec) { await writable; const [slot, box] = [await sha(k), await sealJSON(rec)]; await write('rec', (s) => s.put(box, slot)); }
 export async function deleteRecord(k: string) { const slot = await sha(k); await write('rec', (s) => s.delete(slot)); }
+/** Also says whether every saved record could be read. */
 export async function allRecords() {
   const boxes = await read<Box[]>('rec', (s) => s.getAll());
   const rows = await Promise.allSettled(boxes.map((b) => openJSON<unknown>(b)));
-  return rows.filter((r) => r.status === 'fulfilled').map((r) => r.value);
+  return { rows: rows.filter((r) => r.status === 'fulfilled').map((r) => r.value), complete: rows.every((r) => r.status === 'fulfilled') };
 }
 export async function putFile({ id, name, mime, blob }: StoredFile) {
   await writable;
@@ -128,6 +129,14 @@ export async function getFile(id: string): Promise<StoredFile | null> {
   if (!row) return null;
   const head = await openJSON<FileMeta>(row.head);
   return { ...head, blob: new Blob([await unseal(row.body)], { type: head.mime }) };
+}
+
+export async function deleteFile(id: string) { await writable; const slot = await sha(id); await write('files', (s) => s.delete(slot)); }
+/** Removes saved files that nothing refers to any more. */
+export async function sweepFiles(keep: Iterable<string>) {
+  const slots = await read<string[]>('files', (s) => s.getAllKeys());
+  const wanted = new Set(await Promise.all([...keep].map((id) => sha(id))));
+  for (const slot of slots) if (!wanted.has(slot)) await write('files', (s) => s.delete(slot));
 }
 
 const entries = async (store: Store) => {

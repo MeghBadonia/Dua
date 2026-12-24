@@ -39,7 +39,7 @@ export default function Auth({ onDone }: { onDone: (identity: UserIdentity, acco
         <Mesh names={['Aa', 'Ni', 'Ra', 'Sa', 'Me']} className="mx-auto hidden w-full max-w-lg lg:block" />
         <div className="space-y-3">
           <h1 className="max-w-md text-3xl font-bold leading-tight lg:text-5xl">Talk straight to your people.</h1>
-          <p className="max-w-md text-muted-foreground">Messages and calls go between your devices, encrypted. No company server keeps your chats.</p>
+          <p className="max-w-md text-muted-foreground">Chat, calls, docs, tasks, games and more, going straight between your devices, encrypted. No company server keeps your things.</p>
         </div>
       </section>
       <main className="flex items-center justify-center p-6">

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
-import { Hash, Volume2, Plus, ChevronDown, UserPlus, Settings, LogOut, Trash2, MessageSquare, Mic, MicOff, PhoneOff, Headphones, HeadphoneOff, ChevronUp, Users, BellOff, Bell, CheckCheck, CalendarDays, Pencil } from 'lucide-react';
+import { Hash, Volume2, Plus, ChevronDown, UserPlus, Settings, LogOut, Trash2, MessageSquare, Mic, MicOff, PhoneOff, Headphones, HeadphoneOff, ChevronUp, Users, BellOff, Bell, CheckCheck, CalendarDays, Pencil, LayoutGrid } from 'lucide-react';
 import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupAction, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarMenuSub, SidebarMenuSubItem, useSidebar } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -9,7 +9,8 @@ import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } 
 import { Separator } from '@/components/ui/separator';
 import { cn } from '@/lib/utils';
 import * as vault from '@/lib/vault';
-import { S, list, unread, mentions, isDM, dms, dmPeer, person, rank, put, open, serverOf, leaveServer, voiceMembers, joinVoice, leaveVoice, toggleVoice, saveProfile, get, setDevices, setPrefs, pref, friendsAndRequests, markServerRead, cfg, hexColor } from '@/lib/engine';
+import { S, list, unread, mentions, isDM, dms, dmPeer, person, rank, put, open, serverOf, leaveServer, voiceMembers, joinVoice, leaveVoice, toggleVoice, saveProfile, get, setDevices, setPrefs, pref, friendsAndRequests, markServerRead, cfg, hexColor, openTool } from '@/lib/engine';
+import { LABELS, Stamp, TOOL_IDS } from '@/views/tools/labels';
 import { openProfile } from '@/views/Profile';
 import type { ChannelKind, Rec, ServerData, Status } from '@/lib/types';
 import Person from '@/views/Person';
@@ -56,7 +57,7 @@ function AudioMenu({ input = false }: { input?: boolean }) {
 
 export default function AppSidebar({ channel }: { channel?: string }) {
   const { setOpenMobile } = useSidebar();
-  const { s } = S.view, home = s === 'home', dm = isDM(s) || home, server = serverOf(s);
+  const { s } = S.view, home = s === 'home', dm = isDM(s) || home, app = s === 'app', hub = s === 'hub' || !s, server = serverOf(s);
   const requests = friendsAndRequests().filter((x) => x.state === 'incoming').length;
   const go = (space: string, c?: string) => { open(space, c); setOpenMobile(false); };
   const channels = () => (server ? list(s, 'channel') : []);
@@ -78,6 +79,7 @@ export default function AppSidebar({ channel }: { channel?: string }) {
     <Sidebar>
       <div className="flex h-full min-h-0">
         <nav className="flex w-16 shrink-0 flex-col gap-2 overflow-auto border-r py-3">
+          <RailButton label="Home" id="hub-button" active={hub || app} onClick={() => go('hub')}><LayoutGrid /></RailButton>
           <RailButton label="Direct messages" active={dm} dot={requests > 0 || dms().some((d) => unread(d, 'dm').length)} onClick={() => open('home')}><MessageSquare /></RailButton>
           <Separator className="mx-auto !w-8" />
           {S.servers.map((x) => {
@@ -110,9 +112,10 @@ export default function AppSidebar({ channel }: { channel?: string }) {
                   <DropdownMenuItem variant="destructive" onClick={() => confirmAction(`Leave ${server.n}?`, 'Its messages are deleted from this device.', () => leaveServer(s))}><LogOut />Leave server</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
-            ) : <span className="px-2 font-semibold">{dm ? 'Messages' : 'Dua'}</span>}
+            ) : <span className="px-2 font-semibold">{dm ? 'Messages' : 'Tools'}</span>}
           </SidebarHeader>
           <SidebarContent>
+            {(hub || app) && <SidebarGroup><SidebarGroupContent><SidebarMenu>{TOOL_IDS.map((id) => <SidebarMenuItem key={id}><SidebarMenuButton isActive={app && S.view.c === id} onClick={() => { openTool(id); setOpenMobile(false); }}><Stamp id={id} className="!size-6" /><span>{LABELS[id].name}</span></SidebarMenuButton></SidebarMenuItem>)}</SidebarMenu></SidebarGroupContent></SidebarGroup>}
             {events > 0 && <SidebarGroup className="pb-0"><SidebarMenu><SidebarMenuItem><SidebarMenuButton id="events" onClick={() => openDialog('events', s)}><CalendarDays /><span>Events</span></SidebarMenuButton><SidebarMenuBadge>{events}</SidebarMenuBadge></SidebarMenuItem></SidebarMenu></SidebarGroup>}
             {server && groups.map(({ label, kind, items }) => (
               <SidebarGroup key={label}>
@@ -157,6 +160,7 @@ export default function AppSidebar({ channel }: { channel?: string }) {
                 </SidebarMenu></SidebarGroupContent>
               </SidebarGroup>
             ))}
+            {server && <SidebarGroup><SidebarGroupLabel>Tools in this server</SidebarGroupLabel><SidebarGroupContent><div className="grid grid-cols-5 gap-1.5 px-2">{TOOL_IDS.filter((id) => id !== 'focus' && id !== 'toolbox').map((id) => <Tooltip key={id}><TooltipTrigger asChild><button type="button" data-server-tool={id} aria-label={LABELS[id].name} className="rounded-[3px]" onClick={() => { openTool(id, s); setOpenMobile(false); }}><Stamp id={id} className="size-full" /></button></TooltipTrigger><TooltipContent>{LABELS[id].name}</TooltipContent></Tooltip>)}</div></SidebarGroupContent></SidebarGroup>}
             {dm && (
               <SidebarGroup><SidebarGroupContent><SidebarMenu>
                 <SidebarMenuItem>

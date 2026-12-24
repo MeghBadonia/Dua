@@ -1,11 +1,12 @@
 /* The decentralised core: one peer-to-peer mesh per server, gossip sync of signed records, voice and files. */
 import { joinRoom, type MessageAction, type Room, type UserIdentity } from 'trystero';
-import type { AnyRec, DataMap, ExpressionType, FileMeta, MemberData, Permission, Poll, Presence, Profile, Rec, RecType, Server, ServerData, UnsignedRec, VoiceState } from './types';
+import type { AnyRec, DataMap, ExpressionType, FileMeta, Item, MemberData, Permission, Poll, Presence, Profile, Rec, RecType, Server, ServerData, UnsignedRec, VoiceState } from './types';
 import { useSyncExternalStore } from 'react';
 import { toast } from 'sonner';
 import * as vault from './vault';
 import { BUILTIN, playBuiltin } from './sounds';
-import { signRecord, authentic, shaped, allowed, dmAllowed, wellFormed, ORDER, type Context } from './records';
+import { signRecord, authentic, shaped, allowed, dmAllowed, wellFormed, isLate, ORDER, type Context } from './records';
+import { creatorOf, itemAllowed, type App, type ItemMap } from './items';
 type TurnServer = { urls: string; username?: string; credential?: string };
 
 const APP_ID = 'commons-p2p-v1';
@@ -18,12 +19,13 @@ export interface SavedRef { s: string; id: string }
 export interface Reminder { at: number; text: string }
 interface LocalState { saved: SavedRef[]; notes: Record<string, string>; accepted: Record<string, string>; reminders: Reminder[] }
 export interface State extends LocalState {
+  tool: { space: string; item: string };
   me: string; account: string; profile: Profile; servers: Server[]; view: { s: string; c: string }; voice: Voice | null;
   typing: Record<string, Record<string, number>>; read: Record<string, number>; filesRev: number; devices: Devices;
   pre: { mic: boolean; deaf: boolean }; prefs: Partial<Prefs>; blocked: string[]; verified: Record<string, boolean>; volumes: Record<string, number>; localMute: Record<string, boolean>; hiddenVideo: Record<string, boolean>;
 }
-export const S: State = { me: '', account: '', profile: {}, servers: [], view: { s: '', c: '' }, voice: null, typing: {}, read: {}, filesRev: 0, devices: {}, pre: { mic: true, deaf: false }, prefs: {}, blocked: [], verified: {}, volumes: {}, localMute: {}, hiddenVideo: {}, saved: [], notes: {}, accepted: {}, reminders: [] };
-const DEFAULTS: Prefs = { theme: 'graphite', accent: 'marigold', compact: false, media: true, reactions: true, spoilers: false, emoticons: true, sendButton: true, desktop: true, soundMessage: true, soundVoice: true, mute: false, badge: true, friendsOnly: false, streamer: false, echo: true, noise: true, gain: true, outputVolume: 100, mutedServers: [], mutedChannels: [], boardVolume: 60, entrance: '', serverThemes: true };
+export const S: State = { tool: { space: 'me', item: '' }, me: '', account: '', profile: {}, servers: [], view: { s: '', c: '' }, voice: null, typing: {}, read: {}, filesRev: 0, devices: {}, pre: { mic: true, deaf: false }, prefs: {}, blocked: [], verified: {}, volumes: {}, localMute: {}, hiddenVideo: {}, saved: [], notes: {}, accepted: {}, reminders: [] };
+const DEFAULTS: Prefs = { theme: 'indigo', accent: 'marigold', compact: false, media: true, reactions: true, spoilers: false, emoticons: true, sendButton: true, desktop: true, soundMessage: true, soundVoice: true, mute: false, badge: true, friendsOnly: false, streamer: false, echo: true, noise: true, gain: true, outputVolume: 100, mutedServers: [], mutedChannels: [], boardVolume: 60, entrance: '', serverThemes: true };
 
 /* what devices say to each other; everything arriving is treated as untrusted */
 type Have = [space: string, id: string, updated: number];
@@ -37,6 +39,21 @@ type StreamKind = 'mic' | 'cam' | 'screen';
 type Remote = { user: string } & Partial<Record<StreamKind, MediaStream>>;
 
 const R = new Map<string, AnyRec>(); // "space|id" -> record
+/* The same records grouped by space and type, with a sorted copy kept until something in the group changes. */
+interface Group { recs: Map<string, AnyRec>; sorted?: AnyRec[] }
+const groups = new Map<string, Group>();
+function remember(rec: AnyRec) {
+  const old = R.get(rec.s + '|' + rec.id);
+  if (old && old.type !== rec.type) forget(old);
+  R.set(rec.s + '|' + rec.id, rec);
+  const k = rec.s + '|' + rec.type, g = groups.get(k) ?? { recs: new Map<string, AnyRec>() };
+  g.recs.set(rec.id, rec); delete g.sorted; groups.set(k, g);
+}
+function forget(rec: AnyRec) {
+  R.delete(rec.s + '|' + rec.id);
+  const g = groups.get(rec.s + '|' + rec.type);
+  if (g) { g.recs.delete(rec.id); delete g.sorted; }
+}
 const rooms = new Map<string, Mesh>(); // server id -> mesh
 const remote = new Map<string, Remote>(); // peerId -> their streams
 let identity: UserIdentity, queue: Promise<unknown> = Promise.resolve();
@@ -65,13 +82,38 @@ export function get<T extends RecType>(s: string, type: T, id: string): Rec<T> |
 }
 const when = (r: AnyRec) => ('t' in r.d ? r.d.t ?? 0 : 0);
 const records = <T extends RecType>(type: T) => [...R.values()].filter((r) => r.type === type) as unknown as Rec<T>[];
-export const list = <T extends RecType>(s: string, type: T) => ([...R.values()].filter((r) => r.s === s && r.type === type && !r.del).sort((a, b) => when(a) - when(b))) as unknown as Rec<T>[];
+export const list = <T extends RecType>(s: string, type: T) => {
+  const g = groups.get(s + '|' + type);
+  if (!g) return [];
+  g.sorted ??= [...g.recs.values()].filter((r) => !r.del).sort((a, b) => when(a) - when(b));
+  return g.sorted.slice() as unknown as Rec<T>[]; // a copy, so callers can sort it their own way
+};
 export const serverOf = (s: string) => S.servers.find((x) => x.s === s);
 export function rank(s: string, user: string) {
+  if (s === ME) return 3;
   if (serverOf(s)?.o === user) return 3;
   const role = get(s, 'role', 'role.' + user)?.d.role;
   return role === 'admin' ? 2 : role === 'mod' ? 1 : 0;
 }
+/* ---- items: what the tools save, either in a server or in the private "me" space that never leaves this device ---- */
+export const ME = 'me';
+export const spaces = () => [ME, ...S.servers.map((x) => x.s)];
+export const spaceName = (s: string) => (s === ME ? 'Just me' : serverOf(s)?.n ?? 'Server');
+export const spacePeople = (s: string) => (s === ME ? [S.me] : members(s));
+export const items = <A extends App>(s: string, app: A) => list(s, 'item').filter((r) => r.d.app === app) as unknown as Item<A>[];
+export const getItem = <A extends App>(s: string, app: A, id: string) => { const r = get(s, 'item', id); return r?.d.app === app ? (r as unknown as Item<A>) : null; };
+export const everywhere = <A extends App>(app: A) => spaces().flatMap((s) => items(s, app));
+export const newItemId = (app: App) => `i.${app}.${S.me}.${vault.uid(6)}`;
+export async function putItem<A extends App>(s: string, app: A, data: ItemMap[A], id = newItemId(app), file?: FileMeta) {
+  const old = get(s, 'item', id);
+  const saved = await put(s, 'item', { app, t: old?.d.t ?? Date.now(), data, ...(file && { file }) }, id);
+  return saved ? id : null;
+}
+export const dropItem = (r: { s: string; id: string; d: { app: string; t: number } }) => put(r.s, 'item', { app: r.d.app, t: r.d.t, data: {} }, r.id, true);
+export const mayDrop = (r: { s: string; id: string; d: { app: string } }) => r.s === ME || itemAllowed({ id: r.id, by: S.me, del: true, d: { app: r.d.app, data: {} } }, undefined, (u) => rank(r.s, u));
+export const ownerOf = creatorOf;
+export const openTool = (id: string, space = S.tool.space, item = '') => set({ view: { s: 'app', c: id }, tool: { space: spaces().includes(space) ? space : ME, item } });
+
 const banned = (s: string, user: string) => !!get(s, 'ban', 'ban.' + user);
 export function person(user: string, s?: string): MemberData {
   if (user === S.me) return { ...S.profile, name: (s && serverOf(s)?.nick) || S.profile.name || S.account };
@@ -91,7 +133,12 @@ export const presence = (user: string, s?: string): Presence => {
 export const onlineCount = (s: string) => rooms.get(s)?.peers.size || 0;
 export const dms = () => [...new Set(records('msg').filter((r) => isDM(r.s) && !r.del).map((r) => r.s).concat(isDM(S.view.s) ? [S.view.s] : []))].filter((s) => s.split(':').includes(S.me));
 export const unread = (s: string, c: string) => list(s, 'msg').filter((m) => (isDM(s) || m.d.c === c) && m.by !== S.me && m.d.t > (S.read[s + '|' + c] || 0));
-export const mentions = (m: Rec<'msg'>) => !!m.d.text && m.d.text.toLowerCase().includes('@' + (S.profile.name || S.account).toLowerCase());
+export function mentions(m: Rec<'msg'>) {
+  const text = m.d.text?.toLowerCase() ?? '', me = '@' + (S.profile.name || S.account).toLowerCase();
+  // "@Al" must not match "@Alice"
+  for (let i = text.indexOf(me); i >= 0; i = text.indexOf(me, i + 1)) if (!/^[\p{L}\p{N}_]/u.test(text.slice(i + me.length))) return true;
+  return false;
+}
 export function markRead(s: string, c: string) {
   const last = Math.max(0, ...unread(s, c).map((m) => m.d.t));
   if (!last || document.hidden) return;
@@ -103,7 +150,7 @@ export function markRead(s: string, c: string) {
 export const pref = <K extends keyof Prefs>(k: K): Prefs[K] => S.prefs[k] ?? DEFAULTS[k];
 function applyTheme() {
   const root = document.documentElement;
-  const theme = pref('theme') === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'graphite') : pref('theme');
+  const theme = pref('theme') === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'indigo') : pref('theme');
   root.dataset.theme = theme; root.dataset.accent = pref('accent');
   root.classList.toggle('dark', theme !== 'light');
 }
@@ -182,10 +229,21 @@ export function muteTheirMic(s: string, user: string) {
 }
 
 /* ---- writing and merging records ---- */
-const context = (s: string): Context => ({ owner: serverOf(s)?.o, rank: (u) => rank(s, u), bannedAt: (u) => get(s, 'ban', 'ban.' + u)?.u, config: get(s, 'server', 'meta'), channel: (id) => get(s, 'channel', id) });
-const permitted = (rec: AnyRec, old: AnyRec | undefined, author: string) => (isDM(rec.s) ? dmAllowed(rec) : allowed(rec, old && { ...old, author }, context(rec.s)));
-function store(rec: AnyRec) {
-  R.set(rec.s + '|' + rec.id, rec);
+const context = (s: string): Context => ({ owner: serverOf(s)?.o, rank: (u) => rank(s, u), ban: (u) => get(s, 'ban', 'ban.' + u), late: isLate, config: get(s, 'server', 'meta'), channel: (id) => get(s, 'channel', id) });
+const permitted = (rec: AnyRec, old: AnyRec | undefined, author: string) => (rec.s === ME ? rec.by === S.me : isDM(rec.s) ? dmAllowed(rec) : allowed(rec, old && { ...old, author }, context(rec.s)));
+// an edit that leaves a rule in force keeps the time we first learned of it
+function learnedAt(rec: AnyRec, old?: AnyRec) {
+  if (rec.type !== 'ban' && rec.type !== 'channel' && rec.type !== 'server') return undefined;
+  const same = old && !old.del && !rec.del && ((rec.type === 'ban' && old.type === 'ban')
+    || (rec.type === 'channel' && old.type === 'channel' && !!rec.d.readOnly === !!old.d.readOnly)
+    || (rec.type === 'server' && old.type === 'server' && (rec.d.perms?.files === false) === (old.d.perms?.files === false)));
+  return same ? old.seen ?? 0 : Date.now();
+}
+function store(incoming: AnyRec) {
+  const old = R.get(incoming.s + '|' + incoming.id), seen = learnedAt(incoming, old), rec: AnyRec = seen === undefined ? incoming : { ...incoming, seen };
+  remember(rec);
+  const before = old && fileOf(old);
+  if (before && (rec.del || fileOf(rec)?.id !== before.id)) dropFiles([before.id]);
   vault.saveRecord(rec.s + '|' + rec.id, rec).catch(() => toast.error('Could not save: storage may be full'));
   bump();
 }
@@ -238,7 +296,7 @@ function cutOff(s: string, user: string) {
   }
   r.peers.delete(user);
 }
-const wire = (rec: AnyRec): AnyRec => { const copy = { ...rec }; delete copy.author; return copy; };
+const wire = (rec: AnyRec): AnyRec => { const copy = { ...rec }; delete copy.author; delete copy.seen; return copy; };
 // only the fields we expect, so a peer can't overwrite who they are
 function cleanVoice(v: unknown, s: string): VoiceState | null {
   const x = v as Partial<VoiceState> | null | undefined;
@@ -407,8 +465,11 @@ export async function leaveServer(s: string) {
   const r = rooms.get(s);
   rooms.delete(s); await r?.room.leave();
   S.servers = S.servers.filter((x) => x.s !== s); await saveServers();
-  for (const [k, x] of R) if (x.s === s) { R.delete(k); vault.deleteRecord(k); }
-  open(S.servers[0]?.s || '', 'c.general');
+  const files: string[] = [];
+  for (const [k, x] of [...R]) if (x.s === s) { const f = fileOf(x); if (f) files.push(f.id); forget(x); vault.deleteRecord(k); }
+  dropFiles(files);
+  if (S.tool.space === s) S.tool = { space: ME, item: '' };
+  open('hub');
 }
 export const open = (s: string, c = '') => set({ view: { s, c } });
 
@@ -433,9 +494,13 @@ export async function start(id: UserIdentity, account: string) {
   });
   setInterval(remind, 15000);
   applyTheme();
-  for (const r of await vault.allRecords()) if (wellFormed(r)) R.set(r.s + '|' + r.id, r);
+  const { rows, complete } = await vault.allRecords();
+  let known = complete;
+  for (const r of rows) { if (wellFormed(r)) remember(r); else known = false; }
+  // only tidy up when every record was understood, or a file could look unused by mistake
+  if (known) vault.sweepFiles(filesInUse()).catch((e) => console.error(e));
   await Promise.all(S.servers.map(join));
-  S.view = { s: S.servers[0]?.s || '', c: 'c.general' };
+  S.view = { s: 'hub', c: '' };
   bump();
 }
 
@@ -459,6 +524,26 @@ export async function fileURL(file: FileMeta, s: string) {
   return url;
 }
 const fileOf = (r: AnyRec) => ('file' in r.d ? r.d.file : undefined);
+const filesInUse = () => new Set([...R.values()].flatMap((r) => { const f = r.del ? undefined : fileOf(r); return f ? [f.id] : []; }));
+// deleting a message or leaving a server also deletes its files here, unless something else still uses them
+function dropFiles(ids: string[]) {
+  const used = ids.length ? filesInUse() : new Set<string>();
+  for (const id of new Set(ids)) {
+    if (used.has(id)) continue;
+    const url = urls.get(id);
+    if (url) { URL.revokeObjectURL(url); urls.delete(id); }
+    wanted.delete(id);
+    vault.deleteFile(id).catch((e) => console.error(e));
+  }
+}
+export interface SharedFile { file: FileMeta; s: string; by: string; t: number; c?: string }
+export const sharedFiles = (): SharedFile[] => [...R.values()].flatMap((r) => { const file = r.del || (r.type !== 'msg' && r.type !== 'item') ? undefined : fileOf(r); return file ? [{ file, s: r.s, by: r.by, t: when(r), ...(r.type === 'msg' && { c: r.d.c }) }] : []; }).sort((a, b) => b.t - a.t);
+export async function saveFile(file: File): Promise<FileMeta | null> {
+  if (file.size > MAXFILE) { toast.error('Files up to 25 MB'); return null; }
+  const meta = { id: await vault.sha(await file.arrayBuffer()), name: (file.name || 'pasted.png').slice(0, 120), mime: file.type || 'application/octet-stream', size: file.size };
+  await vault.putFile({ ...meta, blob: file });
+  return meta;
+}
 async function sendFile(sid: string, peerId: string, user: string, id: string) {
   const referenced = [...R.values()].some((x) => spacesWith(sid, user).includes(x.s) && !x.del && fileOf(x)?.id === id);
   const r = rooms.get(sid);
@@ -472,10 +557,9 @@ async function sendFile(sid: string, peerId: string, user: string, id: string) {
 export async function sendMessage(s: string, c: string, text: string, { reply, file, sticker, poll }: { reply?: string | null; file?: File; sticker?: string; poll?: Poll } = {}) {
   let meta: FileMeta | undefined;
   if (file) {
-    if (file.size > MAXFILE) { toast.error('Files up to 25 MB'); return; }
-    const id = await vault.sha(await file.arrayBuffer());
-    meta = { id, name: (file.name || 'pasted.png').slice(0, 120), mime: file.type || 'application/octet-stream', size: file.size };
-    await vault.putFile({ ...meta, blob: file });
+    const saved = await saveFile(file);
+    if (!saved) return;
+    meta = saved;
   }
   await put(s, 'msg', { c, t: Date.now(), text, ...(reply && { reply }), ...(meta && { file: meta }), ...(sticker && { sticker }), ...(poll && { poll }) }, `m.${S.me}.${vault.uid()}`);
 }
@@ -499,14 +583,19 @@ function syncMedia() {
 }
 const publishVoice = () => { for (const r of rooms.values()) send(r, voiceState()); syncMedia(); bump(); };
 export const audioOptions = (): MediaTrackConstraints => ({ echoCancellation: pref('echo'), noiseSuppression: pref('noise'), autoGainControl: pref('gain'), ...(S.devices.mic && { deviceId: { ideal: S.devices.mic } }) });
+/* Asking for a device can take a while. If you have left or moved on by the time it answers, it is switched off again. */
+const turnOff = (stream: MediaStream | null) => stream?.getTracks().forEach((t) => t.stop());
+let voiceTurn = 0, camBusy = false, screenBusy = false;
 export async function joinVoice(s: string, c: string) {
   if (S.voice?.s === s && S.voice.c === c) return;
   const limit = get(s, 'channel', c)?.d.limit ?? 0;
   if (limit > 0 && rank(s, S.me) < 1 && voiceMembers(s, c).length >= limit) { toast.error('That voice channel is full'); return; }
   leaveVoice();
+  const turn = ++voiceTurn;
   let micStream: MediaStream | null = null;
   try { micStream = await navigator.mediaDevices.getUserMedia({ audio: audioOptions() }); }
-  catch { toast('No microphone access: you joined as a listener'); }
+  catch { if (turn === voiceTurn) toast('No microphone access: you joined as a listener'); }
+  if (turn !== voiceTurn || !serverOf(s)) { turnOff(micStream); return; }
   micStream?.getAudioTracks().forEach((t) => (t.enabled = S.pre.mic && !S.pre.deaf));
   S.voice = { s, c, micStream, mic: !!micStream && S.pre.mic, deaf: S.pre.deaf, hand: false, camStream: null, screenStream: null };
   publishVoice();
@@ -514,10 +603,12 @@ export async function joinVoice(s: string, c: string) {
   if (pref('entrance')) setTimeout(() => fireSound(pref('entrance')), 600);
 }
 export function leaveVoice() {
+  voiceTurn++;
   const v = S.voice;
   if (!v) return;
   S.voice = null; publishVoice();
-  for (const x of [v.micStream, v.camStream, v.screenStream]) x?.getTracks().forEach((t) => t.stop());
+  stopFilm();
+  for (const x of [v.micStream, v.camStream, v.screenStream]) turnOff(x);
   remote.clear();
 }
 export function toggleVoice(key: 'mic' | 'deaf' | 'hand') {
@@ -536,22 +627,50 @@ export async function toggleCamera() {
   const v = S.voice;
   if (!v) return;
   if (v.camStream) { v.camStream.getVideoTracks().forEach((t) => t.stop()); v.camStream = null; publishVoice(); return; }
+  if (camBusy) return;
+  camBusy = true;
   try {
-    v.camStream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 960 }, height: { ideal: 540 }, ...(S.devices.cam && { deviceId: { ideal: S.devices.cam } }) } });
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 960 }, height: { ideal: 540 }, ...(S.devices.cam && { deviceId: { ideal: S.devices.cam } }) } });
+    if (S.voice !== v) { turnOff(stream); return; }
+    v.camStream = stream;
     publishVoice();
-  } catch { toast.error('Camera not available'); }
+  } catch { toast.error('Camera not available'); } finally { camBusy = false; }
 }
+/* Film night: plays a video file from this device to everyone in the voice channel, without uploading it. */
+type Capturing = HTMLVideoElement & { captureStream?: () => MediaStream; mozCaptureStream?: () => MediaStream };
+export let film: HTMLVideoElement | null = null;
+function stopFilm() { if (!film) return; film.pause(); URL.revokeObjectURL(film.src); film.removeAttribute('src'); film.load(); film = null; }
+export async function playFilm(file: File) {
+  const v = S.voice;
+  if (!v) return;
+  if (v.screenStream) { turnOff(v.screenStream); v.screenStream = null; stopFilm(); }
+  const el: Capturing = document.createElement('video');
+  el.src = URL.createObjectURL(file); el.playsInline = true;
+  try {
+    await el.play();
+    const stream = el.captureStream?.() ?? el.mozCaptureStream?.();
+    if (!stream || S.voice !== v) { el.pause(); URL.revokeObjectURL(el.src); if (!stream) toast.error('This browser can’t share a video file. Try Chrome, Edge or Firefox.'); return; }
+    film = el; v.screenStream = stream;
+    el.onended = () => { if (film === el) { v.screenStream = null; stopFilm(); publishVoice(); } };
+    publishVoice();
+  } catch { URL.revokeObjectURL(el.src); toast.error('This browser can’t play that video'); }
+}
+export function pauseFilm() { if (!film) return; if (film.paused) film.play().catch(() => {}); else film.pause(); setTimeout(bump, 50); }
 export async function toggleScreen() {
   const v = S.voice;
   if (!v) return;
-  const stop = () => { v.screenStream?.getTracks().forEach((t) => t.stop()); v.screenStream = null; publishVoice(); };
+  const stop = () => { stopFilm(); turnOff(v.screenStream); v.screenStream = null; publishVoice(); };
   if (v.screenStream) { stop(); return; }
+  if (screenBusy) return;
+  screenBusy = true;
   try {
-    v.screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+    const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+    if (S.voice !== v) { turnOff(stream); return; }
+    v.screenStream = stream;
     const track = v.screenStream.getVideoTracks()[0];
     if (track) track.onended = stop;
     publishVoice();
-  } catch { toast('Screen share was cancelled or is not supported'); }
+  } catch { toast('Screen share was cancelled or is not supported'); } finally { screenBusy = false; }
 }
 export interface VoiceMember extends VoiceState { user: string; streams?: Remote }
 export function voiceMembers(s: string, c: string) {

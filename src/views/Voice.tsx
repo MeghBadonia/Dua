@@ -1,10 +1,10 @@
 import { useEffect, useRef } from 'react';
-import { Mic, MicOff, Camera, CameraOff, MonitorUp, PhoneOff, Hand, Headphones, HeadphoneOff, Maximize, type LucideIcon } from 'lucide-react';
+import { Mic, MicOff, Camera, CameraOff, MonitorUp, PhoneOff, Hand, Headphones, HeadphoneOff, Maximize, Clapperboard, Pause, Play, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
-import { S, person, voiceMembers, type VoiceMember, joinVoice, leaveVoice, toggleVoice, toggleCamera, toggleScreen } from '@/lib/engine';
+import { S, person, voiceMembers, type VoiceMember, joinVoice, leaveVoice, toggleVoice, toggleCamera, toggleScreen, playFilm, pauseFilm, film } from '@/lib/engine';
 import Person from '@/views/Person';
 import UserMenu from '@/views/UserMenu';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
@@ -34,7 +34,7 @@ function Toggle({ id, label, on, off, icon: Icon, offIcon: Off = Icon, onClick }
   return <Button id={id} size="icon" variant={off ? 'destructive' : on ? 'default' : 'secondary'} aria-label={label} title={label} onClick={onClick}>{off ? <Off /> : <Icon />}</Button>;
 }
 function VoiceControls() {
-  const v = S.voice;
+  const v = S.voice, pick = useRef<HTMLInputElement>(null);
   if (!v) return null;
   return (
     <div className="flex flex-wrap items-center justify-center gap-2">
@@ -42,6 +42,8 @@ function VoiceControls() {
       <Toggle id="v-deaf" label="Deafen" icon={Headphones} offIcon={HeadphoneOff} off={v.deaf} onClick={() => toggleVoice('deaf')} />
       <Toggle id="v-cam" label="Camera" icon={v.camStream ? Camera : CameraOff} on={!!v.camStream} onClick={toggleCamera} />
       <Toggle id="v-screen" label="Share screen" icon={MonitorUp} on={!!v.screenStream} onClick={toggleScreen} />
+      {film ? <Toggle id="v-pause" label={film.paused ? 'Play film' : 'Pause film'} on icon={film.paused ? Play : Pause} onClick={pauseFilm} /> : <Toggle id="v-film" label="Play a video file for everyone" icon={Clapperboard} onClick={() => pick.current?.click()} />}
+      <input ref={pick} id="film-file" type="file" accept="video/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) playFilm(f); e.target.value = ''; }} />
       <Toggle id="v-hand" label="Raise hand" icon={Hand} on={v.hand} onClick={() => toggleVoice('hand')} />
       <Soundboard />
       <Button id="v-leave" variant="destructive" onClick={leaveVoice}><PhoneOff />Leave</Button>

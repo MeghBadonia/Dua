@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- Runs code from the Code tool. No network access of any kind. Dua loads this in a sandboxed frame with its own origin. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; form-action 'none'; base-uri 'none'" />
+    <title>Result</title>
+  </head>
+  <body>
+    <script>
+      // only inside Dua's frame: opened on its own, this page does nothing
+      if (window.parent !== window && window.origin === 'null') addEventListener('message', (e) => {
+        if (e.source !== window.parent || typeof e.data !== 'string') return;
+        document.open(); document.write(e.data); document.close();
+      }, { once: true });
+    </script>
+  </body>
+</html>

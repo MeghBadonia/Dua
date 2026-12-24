@@ -142,7 +142,7 @@ function Appearance() {
   return (
     <>
       <Heading>Theme</Heading>
-      <div className="flex flex-wrap gap-3">{([['light', '#fff', 'Light'], ['graphite', '#26272b', 'Graphite'], ['black', '#000', 'Black'], ['system', 'linear-gradient(135deg,#fff 50%,#26272b 50%)', 'Same as device']] as const).map(([v, c, l]) => swatch('theme', v, c, l))}</div>
+      <div className="flex flex-wrap gap-3">{([['indigo', '#232c5e', 'Indigo'], ['light', '#fff', 'Light'], ['graphite', '#26272b', 'Graphite'], ['black', '#000', 'Black'], ['system', 'linear-gradient(135deg,#fff 50%,#232c5e 50%)', 'Same as device']] as const).map(([v, c, l]) => swatch('theme', v, c, l))}</div>
       <Heading>Accent colour</Heading>
       <div className="flex flex-wrap gap-3">{([['marigold', '#eba937'], ['neutral', '#a1a1aa'], ['blue', '#5865f2'], ['green', '#22a06b'], ['rose', '#e11d68'], ['violet', '#9333ea']] as const).map(([v, c]) => swatch('accent', v, c, v))}</div>
       <Toggle k="serverThemes" label="Use each server’s colours and wallpaper" />

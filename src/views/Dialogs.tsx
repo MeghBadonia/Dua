@@ -10,6 +10,7 @@ import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import Field from '@/views/Field';
+import QR from '@/views/QR';
 import { Textarea } from '@/components/ui/textarea';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import * as vault from '@/lib/vault';
@@ -42,6 +43,7 @@ function Invite({ s }: { s: string }) {
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground">Anyone with this link can join, so share it only with people you trust. Someone already in the server needs to be online.</p>
       <Textarea id="invite-out" readOnly value={link} rows={4} className={'break-all font-mono text-xs' + (pref('streamer') ? ' blur-sm select-none' : '')} />
+      {!pref('streamer') && <QR text={link} label="QR code of the invite link" className="mx-auto w-52" />}
       <Button className="w-full" onClick={() => navigator.clipboard.writeText(link).then(() => toast('Invite copied'), () => toast('Select the link and copy it'))}>Copy invite link</Button>
     </div>
   );
